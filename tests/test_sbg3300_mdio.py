@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+import importlib.util, pathlib, tempfile
+root=pathlib.Path(__file__).resolve().parents[1]
+spec=importlib.util.spec_from_file_location("mdio",root/"tools/apply-sbg3300-mdio.py")
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+b53="""static int b53_mdio_op(struct b53_device *dev, u8 page, u8 reg, u16 op)
+{
+	int i, ret;
+	u16 v;
+	struct mii_bus *bus = dev->priv;
+	for (i = 0; i < 5; ++i) {
+		v = mdiobus_read_nested(bus, BRCM_PSEUDO_PHY_ADDR,
+				 REG_MII_ADDR);
+		if (!(v & (REG_MII_ADDR_WRITE | REG_MII_ADDR_READ)))
+			break;
+		usleep_range(10, 100);
+	}
+	if (WARN_ON(i == 5))
+		return -EIO;
+	return 0;
+}
+static int b53_mdio_read8(void) {}
+"""
+c="""static int bcm6368_mdiomux_read(struct mii_bus *bus, int phy_id, int loc)
+{
+    udelay(50);
+    ret = __raw_readw(md->base + MDIOD_REG);
+}
+static int bcm6368_mdiomux_write(struct mii_bus *bus, int phy_id, int loc)
+{
+    udelay(50);
+}
+static int bcm6368_mdiomux_switch_fn(void) {}
+"""
+with tempfile.TemporaryDirectory() as d:
+ t=pathlib.Path(d)
+ a=t/"drivers/net/dsa/b53/b53_mdio.c"; b=t/"drivers/net/mdio/mdio-mux-bcm6368.c"
+ a.parent.mkdir(parents=True);b.parent.mkdir(parents=True)
+ a.write_text(b53); b.write_text(c)
+ m.apply(t,diff=t/"mdio.diff")
+ assert "i < 20" in a.read_text()
+ assert a.read_text().count("pseudo-PHY timeout")==1
+ assert b.read_text().count("udelay(60)") == 2
+ assert (t/"mdio.diff").stat().st_size>100
+ try:m.apply(t)
+ except ValueError:pass
+ else:raise AssertionError("double-patching accepted")
+print("PASS source-level MDIO diagnostics, timing, double-apply guard")
