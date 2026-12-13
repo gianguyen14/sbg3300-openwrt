@@ -24,10 +24,10 @@ p=Path(sys.argv[1]); s=p.read_text()
 start=s.index('define Device/zyxel_sbg3300-n000\n')
 end=s.index('\nendef', start)
 profile=s[start:end]
-mark='  IMAGES :=\n'
+mark='  IMAGES :='
 assert profile.count(mark) == 1, 'Unexpected profile syntax'
 assert 'DEVICE_PACKAGES' not in profile, 'already integrated'
-packages='  DEVICE_PACKAGES += $(USB2_PACKAGES) kmod-b43 kmod-bcma kmod-leds-gpio luci wpad-basic-mbedtls\n'
+packages='\n  DEVICE_PACKAGES += $(USB2_PACKAGES) kmod-b43 kmod-bcma kmod-leds-gpio luci wpad-basic-mbedtls'
 profile=profile.replace(mark, mark+packages, 1)
 s=s[:start]+profile+s[end:]
 p.write_text(s)
