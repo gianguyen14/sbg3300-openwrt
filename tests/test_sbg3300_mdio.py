@@ -38,10 +38,10 @@ with tempfile.TemporaryDirectory() as d:
  a.parent.mkdir(parents=True);b.parent.mkdir(parents=True)
  a.write_text(b53); b.write_text(c)
  common=t/"drivers/net/dsa/b53/b53_common.c"
- common.write_text("int b53_switch_register(void) {\\n"
-                   "    if (!dev->chip_id && b53_switch_detect(dev))\\n"
-                   "        return -EINVAL;\\n"
-                   "}\\n".replace("    if", "\\tif").replace("        return", "\\t\\treturn"))
+ common.write_text("int b53_switch_register(void) {\n"
+                   "\tif (!dev->chip_id && b53_switch_detect(dev))\n"
+                   "\t\treturn -EINVAL;\n"
+                   "}\n")
  m.apply(t,diff=t/"mdio.diff")
  assert "i < 20" in a.read_text()
  assert a.read_text().count("pseudo-PHY timeout")==1
