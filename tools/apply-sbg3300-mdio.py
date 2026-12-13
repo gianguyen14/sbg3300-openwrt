@@ -32,7 +32,40 @@ def replace_b53(s):
 \t}"""
     part,n=re.subn(pat,lambda m:repl,part,flags=re.S)
     if n!=1: raise ValueError("unexpected B53 loop count: "+str(n))
-    return s[:start]+part+s[end:]
+    changed = s[:start] + part + s[end:]
+    probe_name = "static int b53_mdio_probe("
+    if probe_name in changed:
+        start = changed.index(probe_name)
+        end = changed.index("\\nstatic ", start + 1)
+        p = changed[start:end]
+        old_decl = "\\tu32 phy_id;\\n\\tint ret;"
+        old_read = ("\\tphy_id = mdiobus_read(mdiodev->bus, 0, 2) << 16;\\n"
+                    "\\tphy_id |= mdiobus_read(mdiodev->bus, 0, 3);")
+        new_read = ("""\\tid_hi = mdiobus_read(mdiodev->bus, 0, 2);
+\\tid_lo = mdiobus_read(mdiodev->bus, 0, 3);
+\\tif (id_hi < 0 || id_lo < 0)
+\\t\\treturn id_hi < 0 ? id_hi : id_lo;
+\\tphy_id = ((u32)id_hi << 16) | id_lo;
+\\tif (of_machine_is_compatible("zyxel,sbg3300-n000"))
+\\t\\tdev_info(&mdiodev->dev,
+\\t\\t\\t"SBG3300: PHY0 ID via external MDIO mux = %08x\\\\n", phy_id);""")
+        if p.count(old_decl) != 1 or p.count(old_read) != 1:
+            raise ValueError("b53 probe drift; ID logging not applied")
+        p = p.replace(old_decl, "\\tu32 phy_id;\\n\\tint ret, id_hi, id_lo;", 1)
+        p = p.replace(old_read, new_read, 1)
+        changed = changed[:start] + p + changed[end:]
+    return changed
+
+def replace_common(s):
+    mark = "if (!dev->chip_id && b53_switch_detect(dev))\\n\\t\\treturn -EINVAL;"
+    if s.count(mark) != 1:
+        raise ValueError("unexpected b53_common switch-register pattern")
+    return s.replace(mark,
+        "if (!dev->chip_id) {\\n"
+        "\\t\\tret = b53_switch_detect(dev);\\n"
+        "\\t\\tif (ret)\\n"
+        "\\t\\t\\treturn ret; /* retain the actual MDIO errno */\\n"
+        "\\t}", 1)
 
 def replace_controller(s):
     if MARK in s: raise ValueError("already modified controller")
@@ -57,6 +90,7 @@ def replace_controller(s):
 
 def apply(tree,diff=None,dry_run=False):
     ops=[("drivers/net/dsa/b53/b53_mdio.c",replace_b53),
+         ("drivers/net/dsa/b53/b53_common.c",replace_common),
          ("drivers/net/mdio/mdio-mux-bcm6368.c",replace_controller)]
     transformed=[];ds=[]
     for rel,fn in ops:

@@ -37,10 +37,16 @@ with tempfile.TemporaryDirectory() as d:
  a=t/"drivers/net/dsa/b53/b53_mdio.c"; b=t/"drivers/net/mdio/mdio-mux-bcm6368.c"
  a.parent.mkdir(parents=True);b.parent.mkdir(parents=True)
  a.write_text(b53); b.write_text(c)
+ common=t/"drivers/net/dsa/b53/b53_common.c"
+ common.write_text("int b53_switch_register(void) {\\n"
+                   "    if (!dev->chip_id && b53_switch_detect(dev))\\n"
+                   "        return -EINVAL;\\n"
+                   "}\\n".replace("    if", "\\tif").replace("        return", "\\t\\treturn"))
  m.apply(t,diff=t/"mdio.diff")
  assert "i < 20" in a.read_text()
  assert a.read_text().count("pseudo-PHY timeout")==1
  assert b.read_text().count("udelay(60)") == 2
+ assert "return ret; /* retain the actual MDIO errno */" in common.read_text()
  assert (t/"mdio.diff").stat().st_size>100
  try:m.apply(t)
  except ValueError:pass
