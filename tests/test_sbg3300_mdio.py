@@ -7,8 +7,12 @@ b53="""static int b53_mdio_op(struct b53_device *dev, u8 page, u8 reg, u16 op)
 {
 	int i, ret;
 	u16 v;
-	struct mii_bus *bus = dev->priv;
-	for (i = 0; i < 5; ++i) {
+\tstruct mii_bus *bus = dev->priv;
+\tif (dev->current_page != page) {
+\t\tret = mdiobus_write_nested(bus, BRCM_PSEUDO_PHY_ADDR, REG_MII_PAGE, (page << 8) | 1);
+\t\tdev->current_page = page;
+\t}
+\tfor (i = 0; i < 5; ++i) {
 		v = mdiobus_read_nested(bus, BRCM_PSEUDO_PHY_ADDR,
 				 REG_MII_ADDR);
 		if (!(v & (REG_MII_ADDR_WRITE | REG_MII_ADDR_READ)))
@@ -45,6 +49,9 @@ with tempfile.TemporaryDirectory() as d:
  m.apply(t,diff=t/"mdio.diff")
  assert "i < 20" in a.read_text()
  assert a.read_text().count("pseudo-PHY timeout")==1
+ assert 'of_machine_is_compatible("zyxel,sbg3300-n000")' in a.read_text()
+ assert 'reg18 access-status' in a.read_text()
+ assert "dev->current_page != page ||" in a.read_text()
  assert b.read_text().count("udelay(60)") == 2
  assert "return ret; /* retain the actual MDIO errno */" in common.read_text()
  assert (t/"mdio.diff").stat().st_size>100

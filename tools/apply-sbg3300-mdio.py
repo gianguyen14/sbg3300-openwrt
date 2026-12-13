@@ -32,6 +32,21 @@ def replace_b53(s):
 \t}"""
     part,n=re.subn(pat,lambda m:repl,part,flags=re.S)
     if n!=1: raise ValueError("unexpected B53 loop count: "+str(n))
+    # Zyxel stock bcmsw_pmdio_rreg() re-arms REG16 on *every* access.
+    # Upstream B53 caches the page; try stock behavior only on this board.
+    select='if (dev->current_page != page) {'
+    if part.count(select)!=1:
+        raise ValueError("unexpected B53 cached-page select")
+    part=part.replace(select,
+        'if (dev->current_page != page ||\n'
+        '\t    of_machine_is_compatible("zyxel,sbg3300-n000")) {', 1)
+    timeout='dev_err(dev->dev, "SBG3300: pseudo-PHY timeout'
+    if part.count(timeout)!=1:
+        raise ValueError("timeout log missing")
+    part=part.replace('\t\t'+timeout,
+        '\t\tret = mdiobus_read_nested(bus, BRCM_PSEUDO_PHY_ADDR, 0x12);\n'
+        '\t\tdev_err(dev->dev, "SBG3300: pseudo-PHY reg18 access-status=%04x\\n", ret);\n'
+        '\t\t'+timeout,1)
     changed = s[:start] + part + s[end:]
     probe_name = "static int b53_mdio_probe("
     if probe_name in changed:
