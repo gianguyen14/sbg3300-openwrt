@@ -12,6 +12,7 @@ on:
       - "configs/sbg3300_integrated_defconfig"
       - "patches/openwrt/0005-sbg3300-integrated-research.patch"
       - "tests/test_sbg3300_mdio.py"
+      - "tests/test_sbg3300_dtb_checker.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +40,7 @@ jobs:
           bash -n tools/prepare-sbg3300-integrated.sh tools/build-sbg3300-integrated.sh
           python3 -m py_compile tools/apply-sbg3300-mdio.py tools/check-sbg3300-integrated-dtb.py
           python3 tests/test_sbg3300_mdio.py
+          python3 tests/test_sbg3300_dtb_checker.py
           git diff --check
       - name: Pinned OpenWrt + original four port patches
         run: bash tools/prepare-openwrt.sh port

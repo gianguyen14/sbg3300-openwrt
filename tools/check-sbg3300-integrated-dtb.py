@@ -32,16 +32,16 @@ def cell(nodes,path,key):
     data=get(nodes,path,key)
     return struct.unpack(">"+("I"*(len(data)//4)),data)
 d=parse(Path(sys.argv[1]).read_bytes())
-base="soc/mdio@107000b0/mdio@1/switch@1e"
+base="ubus/mdio@107000b0/mdio@1/switch@1e"
 assert text(d,base,"compatible")=="brcm,bcm53125"
 assert cell(d,base,"reg")==(30,)
 assert cell(d,base,"dsa,member")==(1,0)
 for i,name in ((1,"lan4"),(2,"lan3"),(3,"lan2"),(4,"lan1")):
     assert text(d,base+"/ports/port@"+str(i),"label")==name
-assert text(d,"soc/switch@10700000/ports/port@3","label")=="wan"
-assert text(d,"soc/switch@10700000/ports/port@6","label")=="extsw"
-nand_paths=("soc/nand@10000200","soc/nand-controller@10000200")
+assert text(d,"ubus/switch@10700000/ports/port@3","label")=="wan"
+assert text(d,"ubus/switch@10700000/ports/port@6","label")=="extsw"
+nand_paths=("ubus/nand@10000200",)
 assert any("/"+p in d and text(d,p,"status")=="disabled" for p in nand_paths)
 for p in ("usb-phy@10002700","usb@10002500","usb@10002600","pcie@106e0000"):
-    assert text(d,"soc/"+p,"status")=="okay",p
+    assert text(d,"ubus/"+p,"status")=="okay",p
 print("PASS SBG3300 integrated DTB shape; runtime unverified")
