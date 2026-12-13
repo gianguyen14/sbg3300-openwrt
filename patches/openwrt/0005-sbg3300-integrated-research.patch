@@ -1,73 +1,19 @@
 diff --git a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
 --- a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
 +++ b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
-@@ -1,51 +1,109 @@
--// SPDX-License-Identifier: GPL-2.0-or-later
--
--#include "bcm63268.dtsi"
--
--/ {
+@@ -3,7 +3,7 @@
+ #include "bcm63268.dtsi"
+ 
+ / {
 -	model = "Zyxel SBG3300-N000 (research-only skeleton)";
--	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
--
--	/* Do not require or select a serial console for this board. */
--	chosen {
--		bootargs = "";
--		stdout-path = "";
--	};
--};
--
--/* These controllers are directly observed on the stock device. */
--&ehci {
--	status = "okay";
--};
--
--&ohci {
--	status = "okay";
--};
--
--&pcie {
--	status = "okay";
--};
--
--/* bcm63268.dtsi uses memory@0 reg=<0 0>, allowing BMIPS RAM discovery; keep
-- * that behavior instead of hard-coding a base/size from MemTotal. */
--/* NAND controller and geometry are direct stock observations. No partition
-- * map is published until the vendor slot/WFI translation is proven exact. */
--&nflash {
--	status = "okay";
--
--	nandcs@0 {
--		compatible = "brcm,nandcs";
--		reg = <0>;
--		#address-cells = <1>;
--		#size-cells = <1>;
--		nand-ecc-step-size = <512>;
--		nand-ecc-strength = <15>;
--		nand-on-flash-bbt;
--		brcm,nand-oob-sector-size = <64>;
--	};
--};
--
--/*
-- * Physical partition offsets remain partially unresolved. Ethernet, DSA, LEDs
-- * and buttons are omitted until exact SBG3300 mapping is recovered.
-- */
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+
-+#include "bcm63268.dtsi"
-+
-+/ {
 +	model = "Zyxel SBG3300-N000 (integrated research - not hardware validated)";
-+	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
-+
-+	/* Do not require or select a serial console for this board. */
-+	chosen {
-+		bootargs = "";
-+		stdout-path = "";
-+	};
-+};
-+
+ 	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
+ 
+ 	/* Do not require or select a serial console for this board. */
+@@ -13,6 +13,67 @@
+ 	};
+ };
+ 
 +
 +/* Observed in the user's booted OpenWrt RAM DTB; PHY link is NOT proven. */
 +&ethernet {
@@ -129,47 +75,34 @@ diff --git a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts b/target/lin
 +	status = "okay";
 +};
 +
-+/* These controllers are directly observed on the stock device. */
-+&ehci {
-+	status = "okay";
-+};
-+
-+&ohci {
-+	status = "okay";
-+};
-+
-+&pcie {
-+	status = "okay";
-+};
-+
-+/* bcm63268.dtsi uses memory@0 reg=<0 0>, allowing BMIPS RAM discovery; keep
-+ * that behavior instead of hard-coding a base/size from MemTotal. */
-+/* NAND controller and geometry are direct stock observations. No partition
-+ * map is published until the vendor slot/WFI translation is proven exact. */
-+&nflash {
+ /* These controllers are directly observed on the stock device. */
+ &ehci {
+ 	status = "okay";
+@@ -31,7 +92,7 @@
+ /* NAND controller and geometry are direct stock observations. No partition
+  * map is published until the vendor slot/WFI translation is proven exact. */
+ &nflash {
+-	status = "okay";
 +	status = "disabled";
-+
-+	nandcs@0 {
-+		compatible = "brcm,nandcs";
-+		reg = <0>;
-+		#address-cells = <1>;
-+		#size-cells = <1>;
-+		nand-ecc-step-size = <512>;
-+		nand-ecc-strength = <15>;
-+		nand-on-flash-bbt;
-+		brcm,nand-oob-sector-size = <64>;
-+	};
-+};
-+
+ 
+ 	nandcs@0 {
+ 		compatible = "brcm,nandcs";
+@@ -45,7 +106,4 @@
+ 	};
+ };
+ 
+-/*
+- * Physical partition offsets remain partially unresolved. Ethernet, DSA, LEDs
+- * and buttons are omitted until exact SBG3300 mapping is recovered.
+- */
 +/* NAND writes, reset/LED GPIO and Wi-Fi MMIO are not enabled without silicon proof. */
 diff --git a/target/linux/bmips/image/bcm63268.mk b/target/linux/bmips/image/bcm63268.mk
 --- a/target/linux/bmips/image/bcm63268.mk
 +++ b/target/linux/bmips/image/bcm63268.mk
-@@ -11,6 +11,7 @@ define Device/zyxel_sbg3300-n000
+@@ -11,5 +11,6 @@
    KERNEL_INITRAMFS := kernel-bin | append-dtb | lzma | loader-lzma elf
    KERNEL_INITRAMFS_SUFFIX := .elf
    IMAGES :=
 +  DEVICE_PACKAGES += $(USB2_PACKAGES) kmod-b43 kmod-bcma kmod-leds-gpio luci wpad-basic-mbedtls
  endef
  TARGET_DEVICES += zyxel_sbg3300-n000
- 
