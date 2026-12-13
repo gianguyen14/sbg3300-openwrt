@@ -40,7 +40,7 @@ if [[ "$origin" != "$UPSTREAM_URL" ]]; then
   exit 1
 fi
 
-if [[ -n "$(git -C "$OPENWRT_DIR" status --porcelain)" ]]; then
+if (( created == 0 )) && [[ -n "$(git -C "$OPENWRT_DIR" status --porcelain)" ]]; then
   echo "Checkout is dirty; refusing to overwrite or reset it: $OPENWRT_DIR" >&2
   exit 1
 fi
