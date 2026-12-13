@@ -44,6 +44,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Static hardware-integration guardrails
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          python3 -m py_compile tests/test_sbg3300_integration.py
+          bash -n tools/prepare-openwrt.sh tools/build-sbg3300-profile.sh
+
       - name: Install OpenWrt host build dependencies
         run: |
           sudo apt-get update
