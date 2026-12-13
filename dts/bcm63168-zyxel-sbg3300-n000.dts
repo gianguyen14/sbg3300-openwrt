@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Zyxel SBG3300-N000 experimental RAM-only integrated board DTS.
-// The exact Broadcom 963168MXH_17A boardparms select HS-SPI SSB0
-// for the external switch (ports 1-4); MDIO pseudo-PHY probing of
-// the external switch repeatedly failed in the owner's live tests.
-// Internal port 6 is marked RGMII_DIRECT|EXTSW_CONNECTED in boardparms.
-// OpenWrt WAN PHY4 on switch port 3 has already worked on hardware.
-// SPI electrical mode, chip ID, CPU uplink and LAN jack mapping still
-// require verification. Not a flashable CFE/factory image.
+// The stock Zyxel AADY.9 board table decodes BP_ENET_CONFIG_MDIO
+// (0x8 << 16), external port map 0x1e (ports 1..4).
+// A public *family* boardparms mirror disagrees and says HS-SPI SSB0.
+// Prefer the exact shipped stock firmware, not the generic mirror.
+// PHY0 responds sufficiently for B53 probe to enter switch detection,
+// but pseudo-PHY30 register operation times out on real OpenWrt.
+// Internal switch port 3 / PHY4 WAN is boot-verified on the device.
+// Internal port 6 / external CPU port 8 is a boardparms candidate.
+// LAN physical jack numbering is unverified. RAM-only, not flashable.
 
 #include "bcm63268.dtsi"
 
 / {
-	model = "Zyxel SBG3300-N000 (HS-SPI integration candidate)";
+	model = "Zyxel SBG3300-N000 (MDIO diagnosis + WLAN stack candidate)";
 	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
 
 	chosen {
@@ -64,17 +66,16 @@
 	};
 };
 
-/* The original boardparms select external switch management on HS-SPI CS0.
- * Never bind the same switch simultaneously on MDIO and SPI. */
-&hsspi {
-	status = "okay";
-
-	switch@0 {
+/* 
+ * Actual shipped AADY.9 board parameters specify external MDIO management.
+ * No duplicate HS-SPI switch instance is declared.
+ * The b53_mdio kernel diagnostic patch logs PHY0 ID and PHY30
+ * page/op/status before deciding whether the switch is functional.
+ */
+&mdio_ext {
+	switch@1e {
 		compatible = "brcm,bcm53125";
-		reg = <0>;
-		spi-max-frequency = <1000000>;
-		spi-cpol;
-		spi-cpha;
+		reg = <0x1e>;
 
 		dsa,member = <1 0>;
 
