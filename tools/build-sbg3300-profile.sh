@@ -45,6 +45,18 @@ grep -Fq 'research-only skeleton' "$DTS_DST" || {
 cp "$DTS_SRC" "$DTS_DST"
 cmp "$DTS_SRC" "$DTS_DST"
 
+KPATCH_SRC="$PROJECT_DIR/kernel-patches/990-sbg3300-mdio-diagnostics.patch"
+KPATCH_DST="$OPENWRT_DIR/target/linux/bmips/patches-6.18/990-sbg3300-mdio-diagnostics.patch"
+test -s "$KPATCH_SRC"
+test ! -e "$KPATCH_DST" || {
+  echo "Refusing to overwrite an existing kernel patch" >&2
+  exit 1
+}
+cp "$KPATCH_SRC" "$KPATCH_DST"
+cmp "$KPATCH_SRC" "$KPATCH_DST"
+grep -Fq 'SBG3300 pseudo-MDIO timeout' "$KPATCH_DST"
+grep -Fq 'SBG3300 ext-MDIO READ' "$KPATCH_DST"
+
 # Include SBG3300 in bmips DSA defaults: lan1..4 => br-lan, wan => DHCP.
 python3 - "$OPENWRT_DIR/target/linux/bmips/bcm63268/base-files/etc/board.d/02_network" <<'PY'
 import pathlib
@@ -94,8 +106,13 @@ git -C "$OPENWRT_DIR" diff --binary -- \
   target/linux/bmips/bcm63268/base-files/etc/board.d/02_network \
   > "$DEST/SBG3300-ACTUAL-INTEGRATION.patch"
 test -s "$DEST/SBG3300-ACTUAL-INTEGRATION.patch"
-sha256sum "$DTS_SRC" > "$DEST/source-dts.sha256"
-for SETTING in B53_SPI_DRIVER B53_MMAP_DRIVER SPI_BCM63XX_HSSPI; do
+cp "$DTS_SRC" "$DEST/dts/source-bcm63168-zyxel-sbg3300-n000.dts"
+cp "$KPATCH_SRC" "$DEST/990-sbg3300-mdio-diagnostics.patch"
+(
+  cd "$DEST"
+  sha256sum dts/source-bcm63168-zyxel-sbg3300-n000.dts > source-dts.sha256
+)
+for SETTING in B53_MDIO_DRIVER B53_MMAP_DRIVER MDIO_BUS_MUX_BCM6368; do
   grep -Fxq "CONFIG_${SETTING}=y" "$DEST/kernel.config" || {
     echo "Kernel feature missing: CONFIG_${SETTING}=y" >&2
     exit 1
@@ -105,9 +122,12 @@ cat > "$DEST/DO-NOT-FLASH.txt" <<'TXT'
 RESEARCH BUILD ONLY - NOT FLASHABLE.
 This is an unverified OpenWrt initramfs ELF, not a tested CFE recovery
 firmware. Do not flash it to NAND or upload it via Zyxel CFE.
-External BCM53125 HS-SPI management and LAN1-4 have not been tested on hardware.
-The integrated BCM435F host bus and SPROM calibration still need development.
-B43/BCMA software packages do not prove radio discovery or RF operation.
+The exact stock AADY.9 switch access path is MDIO; pseudo-PHY30 fails
+on the owner's last hardware test. This build adds kernel tracing, NOT
+a proven fix. LAN1-4 are unverified in the newly built image.
+B43/BCMA packages are present, but BCM435F's integrated host,
+PCI compatibility and safe SPROM calibration remain unresolved.
+The bootloader-compatible Zyxel CFE container is NOT generated.
 TXT
 
 # Portable checksums must be relative to the artifact directory.
