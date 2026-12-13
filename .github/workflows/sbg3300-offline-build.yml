@@ -2,6 +2,16 @@ name: SBG3300 OpenWrt offline build
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/sbg3300-offline-build.yml"
+      - "tools/prepare-openwrt.sh"
+      - "tools/build-sbg3300-profile.sh"
+      - "configs/sbg3300_port_defconfig"
+      - "patches/openwrt/**"
+      - "kernel-patches/**"
+      - "dts/bcm63168-zyxel-sbg3300-n000.dts"
   push:
     branches: [main]
     paths:
@@ -10,6 +20,7 @@ on:
       - "tools/build-sbg3300-profile.sh"
       - "configs/sbg3300_port_defconfig"
       - "patches/openwrt/**"
+      - "kernel-patches/**"
       - "dts/bcm63168-zyxel-sbg3300-n000.dts"
 
 permissions:
@@ -54,8 +65,9 @@ jobs:
 
       - name: Check SBG3300 hardware integration inputs
         run: |
-          grep -Fq 'switch@0' dts/bcm63168-zyxel-sbg3300-n000.dts
-          grep -Fq 'spi-cpol;' dts/bcm63168-zyxel-sbg3300-n000.dts
+          grep -Fq 'switch@1e' dts/bcm63168-zyxel-sbg3300-n000.dts
+          ! grep -Fq '&hsspi' dts/bcm63168-zyxel-sbg3300-n000.dts
+          grep -Fq 'SBG3300 pseudo-MDIO timeout' kernel-patches/990-sbg3300-mdio-diagnostics.patch
           grep -Fq 'CONFIG_PACKAGE_kmod-b43=y' configs/sbg3300_port_defconfig
           grep -Fq 'CONFIG_PACKAGE_kmod-bcma=y' configs/sbg3300_port_defconfig
 
@@ -71,8 +83,10 @@ jobs:
           (cd "$OUT" && sha256sum -c SHA256SUMS)
           test -s "$OUT/DO-NOT-FLASH.txt"
           test -s "$OUT/SBG3300-ACTUAL-INTEGRATION.patch"
-          grep -Fq 'switch@0' "$OUT/SBG3300-ACTUAL-INTEGRATION.patch"
-          grep -Fxq 'CONFIG_B53_SPI_DRIVER=y' "$OUT/kernel.config"
+          grep -Fq 'switch@1e' "$OUT/SBG3300-ACTUAL-INTEGRATION.patch"
+          test -s "$OUT/990-sbg3300-mdio-diagnostics.patch"
+          grep -Fxq 'CONFIG_B53_MDIO_DRIVER=y' "$OUT/kernel.config"
+          grep -Fxq 'CONFIG_MDIO_BUS_MUX_BCM6368=y' "$OUT/kernel.config"
           grep -Fxq 'CONFIG_PACKAGE_kmod-b43=y' "$OUT/openwrt.config"
           file "$OUT/"*OFFLINE-ONLY.elf
           sha256sum "$OUT/"*OFFLINE-ONLY.elf
