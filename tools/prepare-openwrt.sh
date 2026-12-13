@@ -74,7 +74,11 @@ else
   git -C "$OPENWRT_DIR" switch -c zyxel-sbg3300-port
   while IFS= read -r patch_name; do
     [[ -z "$patch_name" || "$patch_name" == \#* ]] && continue
-    git -C "$OPENWRT_DIR" am "$PROJECT_ROOT/patches/openwrt/$patch_name"
+    # git am creates commits, so provide an isolated CI identity without global config.
+    git -C "$OPENWRT_DIR" \
+      -c user.name="SBG3300 CI" \
+      -c user.email="sbg3300-ci@users.noreply.github.com" \
+      am "$PROJECT_ROOT/patches/openwrt/$patch_name"
   done < "$PROJECT_ROOT/patches/openwrt/series"
   actual="$(git -C "$OPENWRT_DIR" rev-parse HEAD)"
   actual_tree="$(git -C "$OPENWRT_DIR" rev-parse 'HEAD^{tree}')"

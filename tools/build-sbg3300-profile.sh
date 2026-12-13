@@ -54,8 +54,21 @@ cp "$DTB" "$DEST/dts/"
 cp "$OPENWRT_DIR/.config" "$DEST/openwrt.config"
 cp "$OPENWRT_DIR/build_dir/target-mips_mips32_musl/linux-bmips_bcm63268/linux-6.18.54/.config" "$DEST/kernel.config"
 printf '%s\n' "$actual" > "$DEST/source-commit.txt"
-find "$DEST" -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$DEST/SHA256SUMS"
-(cd "$DEST" && sha256sum -c SHA256SUMS)
+cat > "$DEST/DO-NOT-FLASH.txt" <<'TXT'
+RESEARCH BUILD ONLY - NOT FLASHABLE.
+This is an unverified OpenWrt initramfs ELF, not a tested CFE recovery
+firmware. Do not flash it to NAND or upload it via Zyxel CFE.
+LAN1-4 / BCM53125 / BCM435F Wi-Fi are NOT verified as working.
+TXT
+
+# Portable checksums must be relative to the artifact directory.
+(
+  cd "$DEST"
+  find . -type f ! -name SHA256SUMS -print0 |
+    LC_ALL=C sort -z |
+    xargs -0 -r sha256sum > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
 
 echo "Built SBG3300 profile at $actual"
 echo "Status: OFFLINE-ONLY / NOT-FLASHABLE; no router interaction performed."

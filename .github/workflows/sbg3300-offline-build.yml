@@ -61,12 +61,7 @@ jobs:
           OUT=builds/sbg3300-offline-initramfs
           test -s "$OUT/openwrt-bmips-bcm63268-zyxel_sbg3300-n000-initramfs-OFFLINE-ONLY.elf"
           (cd "$OUT" && sha256sum -c SHA256SUMS)
-          cat > "$OUT/DO-NOT-FLASH.txt" <<'TXT'
-          RESEARCH BUILD ONLY — NOT FLASHABLE.
-          This is an unverified OpenWrt initramfs ELF, not a tested CFE recovery
-          firmware. Do not flash it to NAND or upload it via Zyxel CFE.
-          LAN1-4 / BCM53125 / BCM435F Wi-Fi are NOT verified as working.
-          TXT
+          test -s "$OUT/DO-NOT-FLASH.txt"
           file "$OUT/"*OFFLINE-ONLY.elf
           sha256sum "$OUT/"*OFFLINE-ONLY.elf
 
