@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Zyxel SBG3300-N000 experimental RAM-only integrated board DTS.
+// The exact Broadcom 963168MXH_17A boardparms select HS-SPI SSB0
+// for the external switch (ports 1-4); MDIO pseudo-PHY probing of
+// the external switch repeatedly failed in the owner's live tests.
+// Internal port 6 is marked RGMII_DIRECT|EXTSW_CONNECTED in boardparms.
+// OpenWrt WAN PHY4 on switch port 3 has already worked on hardware.
+// SPI electrical mode, chip ID, CPU uplink and LAN jack mapping still
+// require verification. Not a flashable CFE/factory image.
 
 #include "bcm63268.dtsi"
 
 / {
-	model = "Zyxel SBG3300-N000 (research-only skeleton)";
+	model = "Zyxel SBG3300-N000 (HS-SPI integration candidate)";
 	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
 
-	/* Do not require or select a serial console for this board. */
 	chosen {
 		bootargs = "";
 		stdout-path = "";
 	};
 };
 
-/* These controllers are directly observed on the stock device. */
 &ehci {
 	status = "okay";
 };
@@ -22,16 +29,96 @@
 	status = "okay";
 };
 
+&usbh {
+	status = "okay";
+};
+
 &pcie {
 	status = "okay";
 };
 
-/* bcm63268.dtsi uses memory@0 reg=<0 0>, allowing BMIPS RAM discovery; keep
- * that behavior instead of hard-coding a base/size from MemTotal. */
-/* NAND controller and geometry are direct stock observations. No partition
- * map is published until the vendor slot/WFI translation is proven exact. */
-&nflash {
+&ethernet {
 	status = "okay";
+};
+
+&switch0 {
+	dsa,member = <0 0>;
+
+	ports {
+		port@3 {
+			reg = <3>;
+			label = "wan";
+			phy-handle = <&phy4>;
+		};
+
+		switch0port6: port@6 {
+			reg = <6>;
+			label = "extsw";
+			phy-mode = "rgmii-id";
+
+			fixed-link {
+				speed = <1000>;
+				full-duplex;
+			};
+		};
+	};
+};
+
+/* The original boardparms select external switch management on HS-SPI CS0.
+ * Never bind the same switch simultaneously on MDIO and SPI. */
+&hsspi {
+	status = "okay";
+
+	switch@0 {
+		compatible = "brcm,bcm53125";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		spi-cpol;
+		spi-cpha;
+
+		dsa,member = <1 0>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@1 {
+				reg = <1>;
+				label = "lan1";
+			};
+
+			port@2 {
+				reg = <2>;
+				label = "lan2";
+			};
+
+			port@3 {
+				reg = <3>;
+				label = "lan3";
+			};
+
+			port@4 {
+				reg = <4>;
+				label = "lan4";
+			};
+
+			port@8 {
+				reg = <8>;
+				phy-mode = "rgmii-id";
+				ethernet = <&switch0port6>;
+
+				fixed-link {
+					speed = <1000>;
+					full-duplex;
+				};
+			};
+		};
+	};
+};
+
+/* NAND remains disabled for RAM-only bring-up. This prevents MTD access. */
+&nflash {
+	status = "disabled";
 
 	nandcs@0 {
 		compatible = "brcm,nandcs";
@@ -44,8 +131,3 @@
 		brcm,nand-oob-sector-size = <64>;
 	};
 };
-
-/*
- * Physical partition offsets remain partially unresolved. Ethernet, DSA, LEDs
- * and buttons are omitted until exact SBG3300 mapping is recovered.
- */
