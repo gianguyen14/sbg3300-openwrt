@@ -4,7 +4,9 @@
 >
 > ⚠️ **OFFLINE ONLY — NOT FLASHABLE**
 >
-> ⚠️ **NO OPENWRT RUNTIME VALIDATION ON THE ROUTER**
+> ⚠️ **EXISTING RESEARCH ELF IS NOT DEVICE-VALIDATED**
+
+Real-device evidence (13 Dec 2026): a SEPARATELY built RAM recovery image booted OpenWrt 6.18.54 and ran WAN DHCP/SSH; external BCM53125 was not registered and lan1..lan4 were missing. That image is different from the research ELF produced by this repository.
 
 There is currently **no approved flashable SBG3300 image**. The profile builds
 an initramfs ELF for offline analysis. Build success does not imply that CFE
@@ -50,14 +52,12 @@ See [STATUS.md](STATUS.md) for the evidence matrix and
 
 Start with [REPRODUCE.md](REPRODUCE.md). It uses the pinned upstream commit and
 the checked-in patch series; no workstation-specific checkout is required.
-Generated images, downloaded source trees, stock firmware, vendor trees, and
-device-specific data are not in this repository.
+Generated images and per-device calibration must not be uploaded. See reports/SBG3300-2026-12-13-HARDWARE-INTEGRATION-AUDIT.md for the precise stock-image vs family-boardparms conflict and the experimental MDIO/WLAN source overlay.
 
 ## Safety
 
 Do not flash any artifact from this project. There is no SBG3300 factory image,
-sysupgrade image, validated boot handoff, proven recovery route, or runtime
-test. Do not use raw NAND operations. The currently working stock-custom router
+sysupgrade image, validated boot handoff, proven recovery route, or runtime validation of this repository's output. Do not use raw NAND operations. The currently working stock-custom router
 is kept separate and must remain untouched during offline port work.
 
 ## Contributing
@@ -67,3 +67,14 @@ Read [AGENTS.md](AGENTS.md), preserve the evidence labels in
 meaningful findings. A compile result is a build result, never a hardware
 runtime result. Vendor blobs and extracted firmware are excluded unless their
 redistribution rights are established.
+
+## 2026-12-13 experimental integrated source branch
+
+The integration branch enables the WAN Ethernet/DSA path, proposes MDIO
+management of the external BCM53125 based on the exact stock Zyxel firmware
+and declares four user LAN ports. It builds targeted Linux 6.18.54
+pseudo-MDIO diagnostics and includes B43/BCMA, cfg80211/mac80211 and iw
+software packages. This is NOT a claim that hardware LAN/Wi-Fi work:
+the external management timeout is unresolved and BCM435F needs a separate
+SoC WLAN host + valid SPROM. NAND stays disabled and artifacts remain
+OFFLINE-ONLY / NOT-FLASHABLE. Follow the audit report and pull-request CI.
