@@ -10,13 +10,14 @@ on:
       - "tools/build-sbg3300-profile.sh"
       - "configs/sbg3300_port_defconfig"
       - "patches/openwrt/**"
+      - "dts/bcm63168-zyxel-sbg3300-n000.dts"
 
 permissions:
   contents: read
 
 concurrency:
   group: sbg3300-offline-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -51,6 +52,13 @@ jobs:
       - name: Prepare pinned OpenWrt with SBG3300 patches
         run: bash tools/prepare-openwrt.sh port
 
+      - name: Check SBG3300 hardware integration inputs
+        run: |
+          grep -Fq 'switch@0' dts/bcm63168-zyxel-sbg3300-n000.dts
+          grep -Fq 'spi-cpol;' dts/bcm63168-zyxel-sbg3300-n000.dts
+          grep -Fq 'CONFIG_PACKAGE_kmod-b43=y' configs/sbg3300_port_defconfig
+          grep -Fq 'CONFIG_PACKAGE_kmod-bcma=y' configs/sbg3300_port_defconfig
+
       - name: Compile offline-only SBG3300 initramfs
         run: bash tools/build-sbg3300-profile.sh
 
@@ -62,6 +70,10 @@ jobs:
           test -s "$OUT/openwrt-bmips-bcm63268-zyxel_sbg3300-n000-initramfs-OFFLINE-ONLY.elf"
           (cd "$OUT" && sha256sum -c SHA256SUMS)
           test -s "$OUT/DO-NOT-FLASH.txt"
+          test -s "$OUT/SBG3300-ACTUAL-INTEGRATION.patch"
+          grep -Fq 'switch@0' "$OUT/SBG3300-ACTUAL-INTEGRATION.patch"
+          grep -Fxq 'CONFIG_B53_SPI_DRIVER=y' "$OUT/kernel.config"
+          grep -Fxq 'CONFIG_PACKAGE_kmod-b43=y' "$OUT/openwrt.config"
           file "$OUT/"*OFFLINE-ONLY.elf
           sha256sum "$OUT/"*OFFLINE-ONLY.elf
 
