@@ -66,7 +66,7 @@
 	};
 };
 
-/* 
+/*
  * Actual shipped AADY.9 board parameters specify external MDIO management.
  * No duplicate HS-SPI switch instance is declared.
  * The b53_mdio kernel diagnostic patch logs PHY0 ID and PHY30
