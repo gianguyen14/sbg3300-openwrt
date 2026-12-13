@@ -1,0 +1,137 @@
+# SBG3300 targeted MDIO diagnostics, kernel v6.18.54.
+# No reset GPIO or polling delay is altered.
+diff --git a/drivers/net/dsa/b53/b53_mdio.c b/drivers/net/dsa/b53/b53_mdio.c
+--- a/drivers/net/dsa/b53/b53_mdio.c
++++ b/drivers/net/dsa/b53/b53_mdio.c
+@@ -42,9 +42,10 @@
+ static int b53_mdio_op(struct b53_device *dev, u8 page, u8 reg, u16 op)
+ {
+ 	int i;
+-	u16 v;
+-	int ret;
+-	struct mii_bus *bus = dev->priv;
++	u16 v;
++	int ret;
++	int status;
++	struct mii_bus *bus = dev->priv;
+ 
+ 	if (dev->current_page != page) {
+ 		/* set page number */
+@@ -62,17 +63,30 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	/* check if operation completed */
+-	for (i = 0; i < 5; ++i) {
+-		v = mdiobus_read_nested(bus, BRCM_PSEUDO_PHY_ADDR,
+-					REG_MII_ADDR);
+-		if (!(v & (REG_MII_ADDR_WRITE | REG_MII_ADDR_READ)))
+-			break;
+-		usleep_range(10, 100);
+-	}
+-
+-	if (WARN_ON(i == 5))
+-		return -EIO;
++	/* Preserve original polling count; log the raw failing transaction. */
++	for (i = 0; i < 5; ++i) {
++		status = mdiobus_read_nested(bus, BRCM_PSEUDO_PHY_ADDR,
++					    REG_MII_ADDR);
++		if (status < 0) {
++			if (of_machine_is_compatible("zyxel,sbg3300-n000"))
++				dev_err_ratelimited(dev->dev,
++					"SBG3300 pseudo-MDIO read error: page=%02x reg=%02x op=%x status=%d\n",
++					page, reg, op, status);
++			return status;
++		}
++		v = status;
++		if (!(v & (REG_MII_ADDR_WRITE | REG_MII_ADDR_READ)))
++			break;
++		usleep_range(10, 100);
++	}
++
++	if (i == 5) {
++		if (of_machine_is_compatible("zyxel,sbg3300-n000"))
++			dev_err_ratelimited(dev->dev,
++				"SBG3300 pseudo-MDIO timeout: page=%02x reg=%02x op=%x last=%04x polls=%d\n",
++				page, reg, op, v, i);
++		return -EIO;
++	}
+ 
+ 	return 0;
+ }
+@@ -292,8 +306,9 @@
+ static int b53_mdio_probe(struct mdio_device *mdiodev)
+ {
+ 	struct b53_device *dev;
+-	u32 phy_id;
+-	int ret;
++	u32 phy_id;
++	int ret;
++	int phy_id_hi, phy_id_lo;
+ 
+ 	/* allow the generic PHY driver to take over the non-management MDIO
+ 	 * addresses
+@@ -304,9 +319,15 @@
+ 		return -ENODEV;
+ 	}
+ 
+-	/* read the first port's id */
+-	phy_id = mdiobus_read(mdiodev->bus, 0, 2) << 16;
+-	phy_id |= mdiobus_read(mdiodev->bus, 0, 3);
++	/* Read PHY0 before attempting pseudo-PHY30 switch detection. */
++	phy_id_hi = mdiobus_read(mdiodev->bus, 0, 2);
++	phy_id_lo = mdiobus_read(mdiodev->bus, 0, 3);
++	if (phy_id_hi < 0 || phy_id_lo < 0)
++		return phy_id_hi < 0 ? phy_id_hi : phy_id_lo;
++	phy_id = ((u32)phy_id_hi << 16) | phy_id_lo;
++	if (of_machine_is_compatible("zyxel,sbg3300-n000"))
++		dev_info(&mdiodev->dev, "SBG3300 external switch PHY0 ID: %08x\n",
++			 phy_id);
+ 
+ 	/* BCM5325, BCM539x (OUI_1)
+ 	 * BCM53125, BCM53128 (OUI_2)
+diff --git a/drivers/net/mdio/mdio-mux-bcm6368.c b/drivers/net/mdio/mdio-mux-bcm6368.c
+--- a/drivers/net/mdio/mdio-mux-bcm6368.c
++++ b/drivers/net/mdio/mdio-mux-bcm6368.c
+@@ -50,9 +50,16 @@
+ 
+ 	__raw_writel(reg, md->base + MDIOC_REG);
+ 	udelay(50);
+-	ret = __raw_readw(md->base + MDIOD_REG);
+-
+-	return ret;
++	ret = __raw_readw(md->base + MDIOD_REG);
++
++	if (of_machine_is_compatible("zyxel,sbg3300-n000") &&
++	    md->ext_phy && (phy_id == 0 || phy_id == 0x1e) &&
++	    (loc == 2 || loc == 3 || loc == 0x10 || loc == 0x11))
++		dev_info_ratelimited(md->dev,
++			"SBG3300 ext-MDIO READ phy=%02x reg=%02x ctl=%08x data=%04x\n",
++			phy_id, loc, __raw_readl(md->base + MDIOC_REG), ret);
++
++	return ret;
+ }
+ 
+ static int bcm6368_mdiomux_write(struct mii_bus *bus, int phy_id, int loc,
+@@ -70,10 +77,17 @@
+ 		reg |= MDIOC_EXT_MASK;
+ 	reg |= val;
+ 
+-	__raw_writel(reg, md->base + MDIOC_REG);
+-	udelay(50);
+-
+-	return 0;
++	__raw_writel(reg, md->base + MDIOC_REG);
++	udelay(50);
++
++	if (of_machine_is_compatible("zyxel,sbg3300-n000") &&
++	    md->ext_phy && phy_id == 0x1e &&
++	    (loc == 0x10 || loc == 0x11))
++		dev_info_ratelimited(md->dev,
++			"SBG3300 ext-MDIO WRITE phy=%02x reg=%02x ctl=%08x data=%04x\n",
++			phy_id, loc, __raw_readl(md->base + MDIOC_REG), val);
++
++	return 0;
+ }
+ 
+ static int bcm6368_mdiomux_switch_fn(int current_child, int desired_child,
