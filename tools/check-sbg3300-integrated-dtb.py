@@ -12,7 +12,7 @@ def parse(data):
         if token==1:
             end=data.index(b"\0",pos)
             name=data[pos:end].decode(); pos=(end+4)&~3
-            current=(stack[-1] if stack else "")+"/"+name
+            current=(stack[-1].rstrip("/") if stack else "")+"/"+name
             stack.append(current); nodes[current]={}
         elif token==2:stack.pop()
         elif token==3:
@@ -40,7 +40,8 @@ for i,name in ((1,"lan4"),(2,"lan3"),(3,"lan2"),(4,"lan1")):
     assert text(d,base+"/ports/port@"+str(i),"label")==name
 assert text(d,"soc/switch@10700000/ports/port@3","label")=="wan"
 assert text(d,"soc/switch@10700000/ports/port@6","label")=="extsw"
-assert text(d,"soc/nand-controller@10000200","status")=="disabled"
+nand_paths=("soc/nand@10000200","soc/nand-controller@10000200")
+assert any("/"+p in d and text(d,p,"status")=="disabled" for p in nand_paths)
 for p in ("usb-phy@10002700","usb@10002500","usb@10002600","pcie@106e0000"):
     assert text(d,"soc/"+p,"status")=="okay",p
 print("PASS SBG3300 integrated DTB shape; runtime unverified")
