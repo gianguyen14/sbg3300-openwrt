@@ -1,5 +1,12 @@
 # Vendor-register re-arm MDIO candidate: SBG3300 BCM53125
 
+> **ĐÍNH CHÍNH 14/12/2026: kết luận "dùng MDIO" trong báo cáo này là sai.**
+> Bảng board của V1.01(AADY.9)C0 ghi kiểu `0x8`. Khi chạy chính hàm
+> `get_ext_switch_access_info` của `bcm_enet.ko`, `0x8` ra **HS-SPI, chip select 0**.
+> `bcmsw_pmdio_rreg` có trong driver nhưng máy này không đi nhánh đó.
+> Máy thật cũng có `/sys/devices/platform/bcmhs_spi.1/spi1.0`.
+> Kiểm lại: `python3 -I tools/proof.py --level T0 T1`.
+
 ## Evidence
 1. Zyxel V1.01(AADY.9)C0 stock MIPS `bcm_enet.ko` disassembly uses `bcmsw_pmdio_rreg`: writes pseudo-PHY30 reg 16 (page & enable) unconditionally before *every* management read, writes reg17 opcode, polls up to 20 times, reads data24..27.
 2. Public Broadcom 4.12L.06B family source (not claimed byte-identical to Zyxel) confirms this exact structure:

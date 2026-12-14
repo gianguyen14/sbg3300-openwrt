@@ -48,5 +48,7 @@ python3 -I "$ROOT/tools/pack.py" recovery "$OUT/LOCAL-ONLY-stock-recovery.w"
 cp "$K/image-bcm63168-zyxel-sbg3300-n000.dtb" "$OUT/board.dtb"
 cp "$K"/linux-6.*/vmlinux "$OUT/vmlinux.elf"
 cp "$K"/linux-6.*/.config "$OUT/kernel.config"
+cp "$K"/linux-6.*/drivers/bcma/bcma.ko "$OUT/bcma.ko"
 cp .config "$OUT/openwrt.config"
-(cd "$OUT" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+cp -a build_dir/target-mips*/root-bmips "$OUT/rootfs"
+(cd "$OUT" && sha256sum -- *.* > SHA256SUMS && cat SHA256SUMS)

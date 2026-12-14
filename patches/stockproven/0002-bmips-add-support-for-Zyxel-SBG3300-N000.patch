@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:17:43 +0700
+Subject: [PATCH] bmips: add support for Zyxel SBG3300-N000
+
+BCM63168, 128 MiB RAM, 128 MiB NAND, 4x GbE LAN behind a BCM53125 on
+HS-SPI chip select 0, 1x GbE WAN on the internal switch, integrated
+2.4 GHz radio and two USB 2.0 ports. DSL is not supported.
+
+Register values, port maps, SPI parameters and SPROM words come from
+the stock firmware V1.01(AADY.9)C0. Not yet tested on hardware.
+
+Signed-off-by: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+---
+ .../bcm63268/base-files/etc/board.d/01_leds   |   6 +
+ .../base-files/etc/board.d/02_network         |   3 +-
+ .../base-files/lib/upgrade/platform.sh        |   3 +-
+ .../bmips/dts/bcm63168-zyxel-sbg3300-n000.dts | 311 ++++++++++++++++++
+ target/linux/bmips/image/bcm63268.mk          |  20 ++
+ 5 files changed, 341 insertions(+), 2 deletions(-)
+ create mode 100644 target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
+
+diff --git a/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds b/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds
+index 8606a49c6f..e8e554745f 100644
+--- a/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds
++++ b/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds
+@@ -23,6 +23,12 @@ sercomm,shg2500)
+ 	ucidef_set_led_usbport "usb1" "USB1" "blue:modem" "usb1-port1" "usb2-port1"
+ 	ucidef_set_led_usbport "usb2" "USB2" "green:modem" "usb1-port2" "usb2-port2"
+ 	;;
++zyxel,sbg3300-n000)
++	ucidef_set_led_netdev "internet" "INTERNET" "green:internet" "wan" "link"
++	ucidef_set_led_netdev "wan" "WAN" "green:wan" "wan" "link tx rx"
++	ucidef_set_led_usbport "usb1" "USB1" "green:usb-1" "usb1-port1" "usb2-port1"
++	ucidef_set_led_usbport "usb2" "USB2" "green:usb-2" "usb1-port2" "usb2-port2"
++	;;
+ sagem,fast-3864-op)
+ 	ucidef_set_led_netdev "wan_link" "WAN_LINK" "amber:wan" "wan" "link"
+ 	ucidef_set_led_netdev "wan_act" "WAN_ACT" "green:wan" "wan" "rx tx"
+diff --git a/target/linux/bmips/bcm63268/base-files/etc/board.d/02_network b/target/linux/bmips/bcm63268/base-files/etc/board.d/02_network
+index e1546064fe..0b945af6e2 100644
+--- a/target/linux/bmips/bcm63268/base-files/etc/board.d/02_network
++++ b/target/linux/bmips/bcm63268/base-files/etc/board.d/02_network
+@@ -8,7 +8,8 @@ case "$(board_name)" in
+ actiontec,t1200h |\
+ comtrend,vg-8050 |\
+ sagem,fast-3864-op |\
+-sercomm,shg2500)
++sercomm,shg2500 |\
++zyxel,sbg3300-n000)
+ 	ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
+ 	;;
+ comtrend,vr-3032u |\
+diff --git a/target/linux/bmips/bcm63268/base-files/lib/upgrade/platform.sh b/target/linux/bmips/bcm63268/base-files/lib/upgrade/platform.sh
+index b41b5e9140..936cb3a003 100644
+--- a/target/linux/bmips/bcm63268/base-files/lib/upgrade/platform.sh
++++ b/target/linux/bmips/bcm63268/base-files/lib/upgrade/platform.sh
+@@ -12,7 +12,8 @@ platform_do_upgrade() {
+ 	actiontec,t1200h |\
+ 	comtrend,vg-8050 |\
+ 	comtrend,vr-3032u |\
+-	sagem,fast-3864-op)
++	sagem,fast-3864-op |\
++	zyxel,sbg3300-n000)
+ 		CI_JFFS2_CLEAN_MARKERS=1
+ 		nand_do_upgrade "$1"
+ 		;;
+diff --git a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
+new file mode 100644
+index 0000000000..ceab4fd3a6
+--- /dev/null
++++ b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
+@@ -0,0 +1,311 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Zyxel SBG3300-N000, board 963168MXH_17A.
++ *
++ * Values marked "stock" are read from V1.01(AADY.9)C0 and re-checked by
++ * tools/proof.py in the sbg3300-openwrt repository.
++ */
++
++#include "bcm63268.dtsi"
++
++/ {
++	model = "Zyxel SBG3300-N000";
++	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
++
++	aliases {
++		led-boot = &led_power;
++		led-failsafe = &led_alarm;
++		led-running = &led_power;
++		led-upgrade = &led_alarm;
++	};
++
++	/* stock: reset is external interrupt 0, WPS is external interrupt 1 */
++	keys {
++		compatible = "gpio-keys-polled";
++		poll-interval = <100>;
++
++		reset {
++			label = "reset";
++			gpios = <&gpio 32 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_RESTART>;
++			debounce-interval = <60>;
++		};
++
++		wps {
++			label = "wps";
++			gpios = <&gpio 33 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_WPS_BUTTON>;
++			debounce-interval = <60>;
++		};
++	};
++
++	/* stock: GPIO 8 WAN, 20 power, 21 boot stop, 22 internet (active high) */
++	leds {
++		compatible = "gpio-leds";
++
++		led-8 {
++			function = LED_FUNCTION_WAN;
++			color = <LED_COLOR_ID_GREEN>;
++			gpios = <&gpio 8 GPIO_ACTIVE_LOW>;
++		};
++
++		led_power: led-20 {
++			function = LED_FUNCTION_POWER;
++			color = <LED_COLOR_ID_GREEN>;
++			gpios = <&gpio 20 GPIO_ACTIVE_LOW>;
++		};
++
++		led_alarm: led-21 {
++			function = LED_FUNCTION_ALARM;
++			color = <LED_COLOR_ID_RED>;
++			gpios = <&gpio 21 GPIO_ACTIVE_LOW>;
++			panic-indicator;
++		};
++
++		led-22 {
++			label = "green:internet";
++			gpios = <&gpio 22 GPIO_ACTIVE_HIGH>;
++		};
++	};
++
++	/* Integrated 2.4 GHz radio: differences between the generic BCM6362
++	 * SPROM and stock /etc/wlan/bcm6362_map.bin.
++	 */
++	bcm6362-sprom {
++		compatible = "brcm,bcma-sprom";
++
++		pci-bus = <0>;
++		pci-dev = <0>;
++
++		nvmem-cells = <&macaddr_cferom_6a0 1>;
++		nvmem-cell-names = "mac-address";
++
++		brcm,sprom = "brcm/bcm6362-sprom.bin";
++		brcm,sprom-fixups = <2 0x05e2>, <65 0x1100>, <66 0x3200>,
++				     <67 0x8000>, <78 0x0003>, <79 0x0000>,
++				     <80 0x0000>, <87 0x031f>, <88 0x031f>,
++				     <93 0x0202>, <94 0x001e>, <96 0x205e>,
++				     <97 0xfe59>, <98 0x1ce3>, <99 0xf906>,
++				     <112 0x205e>, <113 0xfe6e>, <114 0x1d55>,
++				     <115 0xf8fa>, <160 0x0000>, <161 0x0000>,
++				     <162 0x0000>, <169 0x4444>, <170 0x4444>,
++				     <171 0x4444>, <172 0x4444>, <173 0x4444>,
++				     <174 0x4444>, <175 0x4444>, <176 0x4444>,
++				     <203 0x5555>;
++	};
++
++	ubus {
++		wlan: wlan@10004000 {
++			compatible = "brcm,bcm6362-wlan-bus-axi";
++			reg = <0x10004000 0x2000>, <0x10007000 0x100>;
++			reg-names = "chipcommon", "wlan-ctrl";
++
++			clocks = <&periph_clk BCM63268_CLK_WLAN_OCP>;
++			resets = <&periph_rst BCM63268_RST_WLAN_SHIM>,
++				 <&periph_rst BCM63268_RST_WLAN_UBUS>;
++			reset-names = "wlan", "wlan-ubus";
++			power-domains = <&periph_pwr BCM63268_POWER_DOMAIN_WLAN_PADS>;
++
++			#address-cells = <1>;
++			#size-cells = <1>;
++			#interrupt-cells = <1>;
++			interrupt-map-mask = <0x0 0x0>;
++			interrupt-map = <0 0 &periph_intc 0 BCM63268_IRQ_WLAN>;
++		};
++	};
++};
++
++&ehci {
++	status = "okay";
++};
++
++&ethernet {
++	status = "okay";
++
++	nvmem-cells = <&macaddr_cferom_6a0 0>;
++	nvmem-cell-names = "mac-address";
++};
++
++/* stock: BP_ENET_CONFIG_HS_SPI_SSB_0, BcmSpiReserveSlave2(1, 0, 781000, 3) */
++&hsspi {
++	status = "okay";
++
++	switch@0 {
++		compatible = "brcm,bcm53125";
++		reg = <0>;
++
++		spi-max-frequency = <781000>;
++		spi-cpol;
++		spi-cpha;
++
++		dsa,member = <1 0>;
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@1 {
++				reg = <1>;
++				label = "lan4";
++			};
++
++			port@2 {
++				reg = <2>;
++				label = "lan3";
++			};
++
++			port@3 {
++				reg = <3>;
++				label = "lan2";
++			};
++
++			port@4 {
++				reg = <4>;
++				label = "lan1";
++			};
++
++			port@8 {
++				reg = <8>;
++
++				phy-mode = "rgmii-id";
++				ethernet = <&switch0port6>;
++
++				fixed-link {
++					speed = <1000>;
++					full-duplex;
++				};
++			};
++		};
++	};
++};
++
++/* stock: serial LEDs enabled with every polarity bit left at zero */
++&leds {
++	status = "okay";
++
++	brcm,serial-leds;
++	brcm,serial-dat-low;
++	brcm,serial-shift-inv;
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_serial_led>;
++
++	led@2 {
++		reg = <2>;
++		active-low;
++		label = "red:internet";
++	};
++
++	led@5 {
++		reg = <5>;
++		active-low;
++		function = LED_FUNCTION_USB;
++		function-enumerator = <2>;
++		color = <LED_COLOR_ID_GREEN>;
++	};
++
++	led@6 {
++		reg = <6>;
++		active-low;
++		function = LED_FUNCTION_USB;
++		function-enumerator = <1>;
++		color = <LED_COLOR_ID_GREEN>;
++	};
++
++	led@7 {
++		reg = <7>;
++		function = LED_FUNCTION_WPS;
++		color = <LED_COLOR_ID_GREEN>;
++	};
++};
++
++&nflash {
++	status = "okay";
++
++	nandcs@0 {
++		compatible = "brcm,nandcs";
++		reg = <0>;
++		nand-ecc-step-size = <512>;
++		nand-ecc-strength = <15>;
++		nand-on-flash-bbt;
++		brcm,nand-oob-sector-size = <64>;
++
++		#address-cells = <1>;
++		#size-cells = <1>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			partition@0 {
++				label = "cferom";
++				reg = <0x0 0x20000>;
++				read-only;
++
++				nvmem-layout {
++					compatible = "fixed-layout";
++					#address-cells = <1>;
++					#size-cells = <1>;
++
++					macaddr_cferom_6a0: macaddr@6a0 {
++						compatible = "mac-base";
++						reg = <0x6a0 0x6>;
++						#nvmem-cell-cells = <1>;
++					};
++				};
++			};
++
++			/* Both firmware banks; the parser locates each by scanning. */
++			partition@20000 {
++				compatible = "brcm,wfi-split";
++				label = "wfi";
++				reg = <0x20000 0x7ac0000>;
++			};
++
++			partition@7b00000 {
++				label = "data";
++				reg = <0x7b00000 0x400000>;
++				read-only;
++			};
++		};
++	};
++};
++
++&ohci {
++	status = "okay";
++};
++
++&pcie {
++	status = "okay";
++};
++
++/* stock: memory mapped, port map 0x58 (3, 4, 6); port 4 feeds the DSL side */
++&switch0 {
++	dsa,member = <0 0>;
++
++	ports {
++		port@3 {
++			reg = <3>;
++			label = "wan";
++
++			phy-handle = <&phy4>;
++		};
++
++		switch0port6: port@6 {
++			reg = <6>;
++			label = "extsw";
++
++			phy-mode = "rgmii-id";
++
++			fixed-link {
++				speed = <1000>;
++				full-duplex;
++			};
++		};
++	};
++};
++
++&usbh {
++	status = "okay";
++};
+diff --git a/target/linux/bmips/image/bcm63268.mk b/target/linux/bmips/image/bcm63268.mk
+index 49fc8626cd..b28819ddfe 100644
+--- a/target/linux/bmips/image/bcm63268.mk
++++ b/target/linux/bmips/image/bcm63268.mk
+@@ -154,3 +154,23 @@ define Device/smartrg_sr505n
+     kmod-leds-bcm6328
+ endef
+ TARGET_DEVICES += smartrg_sr505n
++
++define Device/zyxel_sbg3300-n000
++  $(Device/bcm63xx-nand)
++  DEVICE_VENDOR := Zyxel
++  DEVICE_MODEL := SBG3300-N000
++  CHIP_ID := 63268
++  SOC := bcm63168
++  CFE_RAM_FILE := zyxel,sbg3300-n000/cferam.000
++  CFE_RAM_JFFS2_NAME := cferam.000
++  BLOCKSIZE := 128k
++  PAGESIZE := 2048
++  SUBPAGESIZE := 512
++  VID_HDR_OFFSET := 2048
++  DEVICE_PACKAGES += $(USB2_PACKAGES) \
++    broadcom-6362-sprom kmod-b43 kmod-leds-bcm6328 \
++    kmod-leds-gpio wpad-basic-mbedtls
++  CFE_WFI_FLASH_TYPE := 3
++  CFE_WFI_VERSION := 0x5732
++endef
++TARGET_DEVICES += zyxel_sbg3300-n000
+-- 
+2.47.3
+

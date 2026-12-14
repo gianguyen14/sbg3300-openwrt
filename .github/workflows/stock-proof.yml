@@ -1,0 +1,21 @@
+name: Stock proof T0
+on:
+  push:
+    paths: ["tools/**", ".github/workflows/stock-proof.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  t0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install --user unicorn pyelftools
+      - run: python3 tools/proof.py --level T0
+      - name: Đóng gói bản gốc rồi cho chính CFE gốc nạp và boot
+        run: |
+          python3 tools/pack.py recovery /tmp/r.w
+          python3 tools/proof.py --level T2 --image /tmp/r.w --tagged 'V1.01(AADY.9)C0.bin'

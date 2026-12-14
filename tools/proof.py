@@ -28,6 +28,11 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_hw"):
             raise
 
 
+DIR_FILES = {"image": "sbg3300-openwrt-cfe.w", "tagged": "sbg3300-openwrt-tagged.bin",
+             "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko",
+             "config": "kernel.config", "rootfs": "rootfs"}
+
+
 def rd(p, mode="rb"):
     if not p:
         return None
@@ -44,15 +49,27 @@ def main():
     ap.add_argument("--tagged", help="ảnh nạp qua web của firmware gốc")
     ap.add_argument("--dtb")
     ap.add_argument("--vmlinux")
+    ap.add_argument("--bcma", help="bcma.ko chưa strip")
     ap.add_argument("--config")
     ap.add_argument("--rootfs")
+    ap.add_argument("--dir", help="thư mục tools/build-firmware.sh tạo ra; điền sẵn mọi đầu vào")
     ap.add_argument("--out")
     ap.add_argument("--debug", action="store_true")
     a = ap.parse_args()
+    if a.dir:
+        for k, v in DIR_FILES.items():
+            p = os.path.join(a.dir, v)
+            if not getattr(a, k) and os.path.exists(p):
+                setattr(a, k, p)
     s = Stock(a.stock)
     ctx = fw.Ctx(stock=s, stock_bytes=s.data, oracle=Oracle(s), debug=a.debug,
                  image=rd(a.image), tagged=rd(a.tagged), dtb=rd(a.dtb),
-                 vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs)
+                 vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs,
+                 bcma=rd(a.bcma))
+    if ctx.vmlinux:
+        from stockproof.checks_hw import Types
+        from stockproof.kmod import Elf
+        ctx.velf, ctx.types = Elf(ctx.vmlinux), Types(ctx.vmlinux)
     res = fw.run(ctx, a.level)
     for c, st, row, note, muts in res:
         print(f"{st:16} {c.id:6} {c.title}" + (f" [{note}]" if note else ""))

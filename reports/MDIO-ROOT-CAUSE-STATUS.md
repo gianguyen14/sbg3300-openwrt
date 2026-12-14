@@ -1,4 +1,12 @@
 # BCM53125 MDIO still failing (2026-12-13)
+
+> **ĐÍNH CHÍNH 14/12/2026: kết luận "dùng MDIO" trong báo cáo này là sai.**
+> Bảng board của V1.01(AADY.9)C0 ghi kiểu `0x8`. Khi chạy chính hàm
+> `get_ext_switch_access_info` của `bcm_enet.ko`, `0x8` ra **HS-SPI, chip select 0**.
+> `bcmsw_pmdio_rreg` có trong driver nhưng máy này không đi nhánh đó.
+> Máy thật cũng có `/sys/devices/platform/bcmhs_spi.1/spi1.0`.
+> Kiểm lại: `python3 -I tools/proof.py --level T0 T1`.
+
 - Scope: Zyxel SBG3300-N000, Broadcom BCM63168; firmware built on Linux 6.18.54.
 - User confirms all uploaded CFE images tested boot, but four external LAN ports remain unavailable.
 - Stock `bcm_enet.ko` uses MDIO on external switch and pseudo-PHY address 30; switch PHY bitmap 0x1e. Captured stock disassembly reads/writes PHY30 registers 16/17, polls 20 times, and accesses data registers 24-27.
