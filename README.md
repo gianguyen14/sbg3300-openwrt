@@ -1,69 +1,45 @@
-# Zyxel SBG3300-N000 OpenWrt Port
+# OpenWrt cho Zyxel SBG3300-N000
 
-> ⚠️ **RESEARCH / PARTIAL PORT**
->
-> ⚠️ **OFFLINE ONLY — NOT FLASHABLE**
->
-> ⚠️ **NO OPENWRT RUNTIME VALIDATION ON THE ROUTER**
+Bản port OpenWrt (Linux 6.18) cho Zyxel SBG3300-N000, board `963168MXH_17A`,
+chip Broadcom BCM63168D0.
 
-There is currently **no approved flashable SBG3300 image**. The profile builds
-an initramfs ELF for offline analysis. Build success does not imply that CFE
-can load it, that the board boots, or that any peripheral works.
+> ⚠️ **Firmware hiện tại chưa được nạp thử trên máy thật.** Nó mới qua các test
+> trên máy build. Giữ sẵn firmware gốc của Zyxel để cứu máy.
 
-This project aims for a full OpenWrt port while preserving the existing
-stock-custom router as an independent reference and recovery system. The target
-is a Zyxel SBG3300-N000, board `963168MXH_17A`, Broadcom BCM63168D0, on the
-upstream `bmips/bcm63268` target.
+## Phần nào có, phần nào không
 
-## Current state
+| Phần | Trạng thái |
+|---|---|
+| LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | đã port, chưa thử trên máy |
+| Wi-Fi 2,4 GHz (`b43`, tối đa 54 Mbps) | đã port, chưa thử trên máy, mặc định tắt |
+| NAND, sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
+| DSL (cổng cáp đồng) | không hỗ trợ |
 
-- Overall: **PARTIAL-PORT**.
-- Pinned OpenWrt source: `5edcc1c43cb97048b506168fbbe00538956796d6`.
-- Linux kernel in the recorded build: `6.18.54`.
-- Unmodified bmips baseline and the SBG3300 offline initramfs profile both
-  built successfully on the original build host.
-- The SBG3300 DTS compiles and round-trips. It deliberately omits speculative
-  partitions, switch topology, GPIOs, and console requirements.
-- Exact Ethernet/DSA wiring and NAND writer semantics remain unresolved.
-- The Broadcom XTM source has been compile-probed against 6.18 and has real
-  compatibility failures. The ADSL and XTM-configuration implementations are
-  absent from the inspected public source mirror. DSL sync is untested.
-- Wi-Fi PCI identity is known, but OpenWrt discovery/binding and calibration
-  access are unproven.
+## Dùng
 
-See [STATUS.md](STATUS.md) for the evidence matrix and
-[HANDOFF-HERMES.md](HANDOFF-HERMES.md) for the remote continuation brief.
+- [Hướng dẫn nạp](docs/HUONG-DAN-NAP.md)
+- [Bootloader trong máy và định dạng file nạp](docs/BOOTLOADER.md)
+- File nạp nằm ở trang Releases.
 
-## Hardware and subsystem notes
+## Tự build
 
-- [HARDWARE.md](HARDWARE.md): observed device facts and evidence provenance.
-- [NAND-MAP.md](NAND-MAP.md): physical extents, dual-slot corroboration, and
-  unresolved writer/bad-block behavior.
-- [SWITCH-PORT.md](SWITCH-PORT.md): boardparms/HSSPI evidence and unknown
-  physical port mapping.
-- [DSL-PORT.md](DSL-PORT.md): stock modules, vendor XTM source, compile probe,
-  and missing components.
-- [WIFI-PORT.md](WIFI-PORT.md): PCI identity and limits of the b43 evidence.
-- [FLASH-SAFETY.md](FLASH-SAFETY.md): hard stop conditions.
+```sh
+SBG3300_STOCK='V1.01(AADY.9)C0.bin' tools/build-firmware.sh
+python3 -I tools/proof.py --dir builds/stockproven --out reports/EVIDENCE.md
+```
 
-## Reproduce
+Cần `unicorn` và `pyelftools` cho Python. Script ghim sẵn commit của OpenWrt và
+các feed. `cferam.000` được trích từ firmware gốc lúc build, không lưu trong Git.
 
-Start with [REPRODUCE.md](REPRODUCE.md). It uses the pinned upstream commit and
-the checked-in patch series; no workstation-specific checkout is required.
-Generated images, downloaded source trees, stock firmware, vendor trees, and
-device-specific data are not in this repository.
+## Vì sao tin được các test
 
-## Safety
+Đáp án của test lấy bằng cách chạy chính mã máy trong firmware gốc của Zyxel,
+không chép tay. Mỗi test phải cho firmware gốc qua và phải chặn được ít nhất một
+mẫu cố ý làm hỏng. Danh sách đầy đủ ở [goal.md](goal.md).
 
-Do not flash any artifact from this project. There is no SBG3300 factory image,
-sysupgrade image, validated boot handoff, proven recovery route, or runtime
-test. Do not use raw NAND operations. The currently working stock-custom router
-is kept separate and must remain untouched during offline port work.
+## Tài liệu nghiên cứu cũ
 
-## Contributing
-
-Read [AGENTS.md](AGENTS.md), preserve the evidence labels in
-[docs/EVIDENCE-POLICY.md](docs/EVIDENCE-POLICY.md), and update `STATUS.md` after
-meaningful findings. A compile result is a build result, never a hardware
-runtime result. Vendor blobs and extracted firmware are excluded unless their
-redistribution rights are established.
+[STATUS.md](STATUS.md), [HARDWARE.md](HARDWARE.md), [NAND-MAP.md](NAND-MAP.md),
+[SWITCH-PORT.md](SWITCH-PORT.md), [WIFI-PORT.md](WIFI-PORT.md),
+[DSL-PORT.md](DSL-PORT.md), [HANDOFF-HERMES.md](HANDOFF-HERMES.md),
+[AGENTS.md](AGENTS.md). Chỗ nào mâu thuẫn với `goal.md` thì theo `goal.md`.

@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """T5: chạy driver gốc và driver OpenWrt, so thao tác phần cứng hai bên."""
-import io
 import struct
 
-from elftools.elf.elffile import ELFFile
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 
 from .cfe_emu import BLK
@@ -15,33 +13,18 @@ from .kmod import B53SpiSlave, Elf, Machine
 ID53125 = 0x53125
 
 
-# --- offset cấu trúc kernel lấy từ DWARF của chính bản build ----------------
 class Types:
+    """Vị trí trường, lấy từ offsets.o (tools/stockproof/offsets.c)."""
+
     def __init__(self, data):
-        self.dw = ELFFile(io.BytesIO(data)).get_dwarf_info()
-        self.cache = {}
+        self.e = Elf(data)
 
     def offs(self, struct_name, *members):
-        if struct_name not in self.cache:
-            for cu in self.dw.iter_CUs():
-                for d in cu.iter_DIEs():
-                    n = d.attributes.get("DW_AT_name")
-                    if d.tag == "DW_TAG_structure_type" and n and \
-                            n.value == struct_name.encode() and d.has_children:
-                        self.cache[struct_name] = {
-                            c.attributes["DW_AT_name"].value.decode():
-                            c.attributes["DW_AT_data_member_location"].value
-                            for c in d.iter_children()
-                            if c.tag == "DW_TAG_member" and "DW_AT_name" in c.attributes
-                            and "DW_AT_data_member_location" in c.attributes}
-                        self.cache[struct_name][None] = d.attributes["DW_AT_byte_size"].value
-                        break
-                else:
-                    continue
-                break
-            else:
-                raise LookupError(f"không có DWARF cho {struct_name}")
-        return [self.cache[struct_name][m] for m in members]
+        out = []
+        for m in members:
+            _, val, _, _, shn = self.e.sym(f"{struct_name}__{m}")
+            out += struct.unpack_from(">I", self.e.d, self.e.sh[shn][4] + val)
+        return out
 
 
 def linux_chip(x, regs=None):
@@ -284,7 +267,7 @@ def split(x, dev):
     part = f.compat("brcm,wfi-split")[0]
     base, size = f.cells(part, "reg")
     so, eo = x.types.offs("mtd_info", "size", "erasesize")
-    no, po, oo, mo = x.types.offs("mtd_partition", "name", "size", "offset", "mask_flags")
+    no, po, oo, psz = x.types.offs("mtd_partition", "name", "size", "offset", "sizeof")
     mtd = m.alloc(4096)
     m.w(mtd + so, struct.pack(">Q", size))
     m.w32(mtd + eo, BLK)
@@ -320,7 +303,6 @@ def split(x, dev):
     n = m.call("mtdsplit_parse_bcm_wfi_split", mtd, out, 0)
     if n & 0x80000000 or not n:
         return {}
-    psz, = x.types.offs("mtd_partition", None)
     res = {}
     for i in range(n):
         p = m.r32(out) + i * psz

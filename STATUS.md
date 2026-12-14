@@ -1,7 +1,9 @@
 # Project status
 
-**Overall: `PARTIAL-PORT` · `OFFLINE-ONLY` · `NOT-FLASHABLE`.** No OpenWrt
-image has been booted on the SBG3300. No flash/factory/sysupgrade image exists.
+**Cập nhật 14/12/2026.** Đã có file nạp và sysupgrade build từ `tools/build-firmware.sh`; kết quả test ở
+`reports/EVIDENCE.md`. Chưa thử trên máy thật (T6, T7 trong `goal.md`). DSL không nằm trong phạm vi.
+Bảng dưới là trạng thái nghiên cứu cũ, giữ để tra cứu; các dòng về switch (HS-SPI, BCM53125),
+NAND, file nạp và đường cứu máy đã được `goal.md` và `docs/BOOTLOADER.md` thay thế.
 
 Evidence vocabulary is defined in [docs/EVIDENCE-POLICY.md](docs/EVIDENCE-POLICY.md).
 `PASS` applies only to the stated layer. In particular, a successful build is

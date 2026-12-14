@@ -29,7 +29,7 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks
 
 
 DIR_FILES = {"image": "sbg3300-openwrt-recovery.bin",
-             "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko",
+             "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko", "offsets": "offsets.o",
              "config": "kernel.config", "rootfs": "rootfs"}
 
 
@@ -52,6 +52,7 @@ def main():
     ap.add_argument("--config")
     ap.add_argument("--rootfs")
     ap.add_argument("--sysupgrade")
+    ap.add_argument("--offsets", help="offsets.o của bản build (T5)")
     ap.add_argument("--qemu", help="qemu-system-mips (T4)")
     ap.add_argument("--malta", help="thư mục chứa kernel.bin và rootfs.tar.gz của target malta/be")
     ap.add_argument("--dir", help="thư mục tools/build-firmware.sh tạo ra; điền sẵn mọi đầu vào")
@@ -71,9 +72,11 @@ def main():
                  malta_kernel=a.malta and os.path.join(a.malta, "openwrt-malta-be-generic-kernel.bin"),
                  malta_rootfs=a.malta and os.path.join(a.malta, "openwrt-malta-be-rootfs.tar.gz"))
     if ctx.vmlinux:
-        from stockproof.checks_hw import Types
         from stockproof.kmod import Elf
-        ctx.velf, ctx.types = Elf(ctx.vmlinux), Types(ctx.vmlinux)
+        ctx.velf = Elf(ctx.vmlinux)
+    if a.offsets:
+        from stockproof.checks_hw import Types
+        ctx.types = Types(rd(a.offsets))
     try:
         res = fw.run(ctx, a.level)
     finally:

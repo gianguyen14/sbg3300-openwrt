@@ -8,6 +8,7 @@ from unicorn import mips_const as M
 from .bootbase import Device
 from .cfe_emu import BLK, PowerCut
 from .framework import Row, check, mutant
+from .kmod import Elf
 from .stock import PAYLOAD_OFF, Jffs2, bcm_crc, lzma_raw, sha256
 
 TOTAL = 23724032                        # độ dài thân của file gốc
@@ -86,13 +87,15 @@ def _(x):
 @check("T2", "T2.2", "JFFS2 có cferam.000 gốc và vmlinux.lz, không node nào lỗi CRC",
        "E10", ["image"])
 def t2_files(x):
-    fs = Jffs2(body(x.image))
-    names = set(fs.names())
+    # OpenWrt dùng hai JFFS2 nối nhau, đánh số inode riêng: khối đầu giữ cferam
+    b = body(x.image)
+    fs, whole = Jffs2(b[:b.find(b"2-openwrt") // BLK * BLK] if b"2-openwrt" in b else b), Jffs2(b)
+    names = set(whole.names())
     got = sha256(fs.read("cferam.000")) if "cferam.000" in names else "thiếu"
     want = sha256(x.stock.cferam)
     return Row("payload gốc, inode cferam.000", want[:16],
-               f"{got[:16]}, {sorted(names)[:6]}, {fs.bad} node lỗi",
-               got == want and "vmlinux.lz" in names and fs.bad == 0)
+               f"{got[:16]}, {sorted(names)[:6]}, {whole.bad} node lỗi",
+               got == want and "vmlinux.lz" in names and whole.bad == 0)
 
 
 @mutant(t2_files, "thiếu cferam.000")
@@ -232,7 +235,13 @@ def t3_reloc(x):
     for i in range(n):
         t, off, va, pa, fs, ms, fl, al = struct.unpack_from(">8I", v, phoff + i * es)
         if t == 1 and fs:
-            ok &= c.r(va, fs) == v[off:off + fs]
+            # OpenWrt bỏ .notes khi đóng gói (objcopy -R .notes), để lại số 0
+            want = bytearray(v[off:off + fs])
+            e = Elf(v)
+            for nm, h in zip(e.names, e.sh):
+                if nm == ".notes":
+                    want[h[3] - va:h[3] - va + h[5]] = bytes(h[5])
+            ok &= c.r(va, fs) == want
             size = max(size, va + fs - target)
     tail = c.r(target + size, 4096 + len(x.dtb))
     dtb_ok = x.dtb in tail or x.dtb in c.r(target, size + len(x.dtb) + 4096)
@@ -242,7 +251,7 @@ def t3_reloc(x):
 
 @mutant(t3_reloc, "kernel khác với vmlinux đã build")
 def _(x):
-    x.vmlinux = flip(x.vmlinux, len(x.vmlinux) // 4)
+    x.vmlinux = flip(x.vmlinux, 0x400000)       # giữa .text
 
 
 @mutant(t3_reloc, "DTB khác")

@@ -19,8 +19,12 @@ def session(x):
         x.vmbox["disk"] = make_disk(x.rootfs, x.malta_rootfs, work.name,
                                     {x.sysupgrade: "root/up.bin"})
         x.vmbox["vm"] = Vm(x.qemu, x.malta_kernel, x.vmbox["disk"]).start()
-        x.vmbox["vm"].wait("ip -4 addr show br-lan | grep -q 192.168.1.1 && "
-                           "ip -4 addr show wan | grep -q 10.0.3.15 && pidof uhttpd dropbear")
+        # LAN có IP trước khi tường lửa nạp lại ~2 giây, nên đợi boot xong hẳn
+        if not x.vmbox["vm"].wait(
+                "logread | grep -q 'init complete' && ip -4 addr show wan | grep -q 10.0.3.15 && "
+                "nft list ruleset | grep -q 'br-lan.*jump input_lan' && "
+                "pidof uhttpd && pidof dropbear"):
+            raise RuntimeError("boot không xong")
     return x.vmbox["vm"]
 
 
@@ -51,10 +55,11 @@ def t4_net(x):
     finally:
         if getattr(x, "open_wan", False):
             v.sh("fw4 reload")
-    ok = ping and b"LuCI" in (r["lan80"] or b"") and b"SSH-2.0" in (r["lan22"] or b"") \
+    ok = ping and b"luci_username" in (r["lan80"] or b"") and b"SSH-2.0" in (r["lan22"] or b"") \
         and r["wan80"] is None and r["wan22"] is None
     return Row("không so với bản gốc", "LAN mở, WAN chặn",
-               {k: (p[:20] if p else None) for k, p in r.items()} | {"WAN sống": ping}, ok)
+               {k: (p[:20] if p else None) for k, p in r.items()} |
+               {"trang đăng nhập": b"luci_username" in (r["lan80"] or b""), "WAN sống": ping}, ok)
 
 
 @mutant(t4_net, "mở WAN cho SSH mật khẩu trống")

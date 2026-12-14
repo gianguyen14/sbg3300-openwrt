@@ -127,13 +127,17 @@ class Vm:
         self.p.wait()
 
 
-def probe(port, send=b"", timeout=8):
-    """Nội dung đầu tiên dịch vụ trả lời, hoặc None nếu bị chặn."""
+def probe(port, send=b"", timeout=20):
+    """Dịch vụ trả lời gì (HTTP: đọc tới hết), hoặc None nếu bị chặn."""
     try:
         with socket.create_connection(("127.0.0.1", port), timeout) as s:
             s.settimeout(timeout)
-            if send:
-                s.sendall(send)
-            return s.recv(4096) or None
+            if not send:
+                return s.recv(4096) or None
+            s.sendall(send)
+            out = b""
+            while d := s.recv(4096):
+                out += d
+            return out or None
     except OSError:
         return None

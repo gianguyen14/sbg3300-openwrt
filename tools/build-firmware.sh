@@ -4,7 +4,7 @@
 #   SBG3300_STOCK=/duong/dan/V1.01(AADY.9)C0.bin tools/build-firmware.sh [thư mục build]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TREE="${1:-$ROOT/../build/openwrt}"
+TREE="$(realpath -m "${1:-$ROOT/../build/openwrt}")"
 BASE=5edcc1c43cb97048b506168fbbe00538956796d6
 OUT="$ROOT/builds/stockproven"
 JOBS="${JOBS:-$(nproc)}"
@@ -54,6 +54,14 @@ cp "$K/image-bcm63168-zyxel-sbg3300-n000.dtb" "$OUT/board.dtb"
 cp "$K"/linux-6.*/vmlinux "$OUT/vmlinux.elf"
 cp "$K"/linux-6.*/.config "$OUT/kernel.config"
 cp "$K"/linux-6.*/drivers/bcma/bcma.ko "$OUT/bcma.ko"
+# biên dịch offsets.c bằng đúng dòng lệnh kernel đã dùng cho b53_common.c
+(
+	cd "$K"/linux-6.*/
+	export STAGING_DIR="$TREE/staging_dir" PATH="$(echo "$TREE"/staging_dir/toolchain-mips*/bin):$PATH"
+	cmd="$(sed -n 's/^savedcmd_[^ ]* := //p' drivers/net/dsa/b53/.b53_common.o.cmd)"
+	cmd="${cmd%% -c -o *}"
+	eval "$(sed 's/-Wp,-MMD,[^ ]*//' <<<"$cmd")" -Idrivers/net/dsa/b53 -c -o "$OUT/offsets.o" "$ROOT/tools/stockproof/offsets.c"
+)
 cp .config "$OUT/openwrt.config"
 cp -a build_dir/target-mips*/root-bmips "$OUT/rootfs"
 (cd "$OUT" && sha256sum -- *.* > SHA256SUMS && cat SHA256SUMS)
