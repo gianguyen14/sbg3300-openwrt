@@ -94,6 +94,10 @@ class Machine:
             a = self.symaddr(name)
         except KeyError:
             return
+        self.hook(a, fn)
+
+    def hook(self, a, fn):
+        """Thay hàm ở địa chỉ `a` bằng hàm Python."""
         self.u.hook_add(UC_HOOK_CODE, lambda u, ad, sz, _: self._call(fn),
                         begin=a, end=a)
 

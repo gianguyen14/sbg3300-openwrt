@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:50:22 +0700
+Subject: [PATCH] kernel: mtdsplit: bcm_wfi: honour MitraStar/Zyxel image tags
+
+The boot loader of Zyxel BCM63168 NAND devices stores a 256 byte image
+tag in front of each bank and picks the bank with the higher sequence
+number. The name of cferam.000 never changes, so comparing the names
+always selects the first bank once both banks hold OpenWrt.
+
+Use the tag sequence if both banks carry a valid tag, as the stock kernel
+does, and limit the bank to rootfsLen: the writer does not erase behind
+the image, and old UBI blocks found there would be mixed into the new UBI.
+---
+ .../drivers/mtd/mtdsplit/mtdsplit_bcm_wfi.c   | 86 +++++++++++++++++--
+ 1 file changed, 81 insertions(+), 5 deletions(-)
+
+diff --git a/target/linux/generic/files/drivers/mtd/mtdsplit/mtdsplit_bcm_wfi.c b/target/linux/generic/files/drivers/mtd/mtdsplit/mtdsplit_bcm_wfi.c
+index 41e87e3b5c..69b0b1ff73 100644
+--- a/target/linux/generic/files/drivers/mtd/mtdsplit/mtdsplit_bcm_wfi.c
++++ b/target/linux/generic/files/drivers/mtd/mtdsplit/mtdsplit_bcm_wfi.c
+@@ -18,6 +18,7 @@
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/slab.h>
++#include <linux/unaligned.h>
+ #include <linux/byteorder/generic.h>
+ #include <linux/mtd/mtd.h>
+ #include <linux/mtd/partitions.h>
+@@ -48,6 +49,17 @@
+ #define SERCOMM_MAGIC		"eRcOmM.000"
+ #define SERCOMM_MAGIC_LEN	(sizeof(SERCOMM_MAGIC) - 1)
+ 
++#define MSTC_TAG_LEN		256
++#define MSTC_TAG_BLOCKS		8
++#define MSTC_MAGIC		"MSTC"
++#define MSTC_MAGIC_LEN		(sizeof(MSTC_MAGIC) - 1)
++#define MSTC_MAGIC_OFF		4
++#define MSTC_LEN_OFF		106
++#define MSTC_LEN_LEN		10
++#define MSTC_SEQ_OFF		138
++#define MSTC_SEQ_LEN		4
++#define MSTC_CRC_OFF		236
++
+ #define PART_CFERAM		"cferam"
+ #define PART_FIRMWARE		"firmware"
+ #define PART_IMAGE_1		"img1"
+@@ -287,12 +299,59 @@ static int cferam_bootflag_value(const char *name, size_t name_len)
+ 	return rc;
+ }
+ 
++/*
++ * MitraStar/Zyxel boot loaders write the 256 byte image tag into a block of
++ * its own, followed by the JFFS2 with cferam.000. They never rename cferam.000
++ * but count up the sequence number inside the tag, and they only erase what
++ * the image covers. Anything behind rootfsLen can be left over from an older
++ * installation.
++ */
++static int mstc_tag_read(struct mtd_info *mtd, loff_t cfe_off, int *seq,
++			 loff_t *len)
++{
++	u8 tag[MSTC_TAG_LEN];
++	char num[MSTC_LEN_LEN + 1];
++	unsigned int val;
++	size_t retlen;
++	int i, rc;
++
++	/* Bad blocks may sit between the tag and the JFFS2 */
++	for (i = 0; i < MSTC_TAG_BLOCKS; i++) {
++		cfe_off -= mtd->erasesize;
++		if (cfe_off < 0)
++			break;
++
++		rc = mtd_read(mtd, cfe_off, sizeof(tag), &retlen, tag);
++		if ((rc && !mtd_is_bitflip(rc)) || retlen != sizeof(tag))
++			continue;
++
++		if (memcmp(tag + MSTC_MAGIC_OFF, MSTC_MAGIC, MSTC_MAGIC_LEN) ||
++		    crc32(~0, tag, MSTC_CRC_OFF) !=
++		    get_unaligned_be32(tag + MSTC_CRC_OFF))
++			continue;
++
++		strscpy(num, tag + MSTC_SEQ_OFF, MSTC_SEQ_LEN + 1);
++		if (kstrtoint(num, 10, seq))
++			return -EINVAL;
++
++		strscpy(num, tag + MSTC_LEN_OFF, sizeof(num));
++		if (kstrtouint(num, 10, &val))
++			return -EINVAL;
++
++		*len = val;
++		return 0;
++	}
++
++	return -ENOENT;
++}
++
+ static int mtdsplit_parse_bcm_wfi_split(struct mtd_info *master,
+ 					const struct mtd_partition **pparts,
+ 					struct mtd_part_parser_data *data)
+ {
+ 	struct mtd_partition *parts;
+-	loff_t cfe_off;
++	loff_t cfe1_off, cfe2_off;
++	loff_t len1 = 0, len2 = 0;
+ 	loff_t img1_off = 0;
+ 	loff_t img2_off = master->size / 2;
+ 	loff_t img1_size = (img2_off - img1_off);
+@@ -305,18 +364,24 @@ static int mtdsplit_parse_bcm_wfi_split(struct mtd_info *master,
+ 	size_t cfe1_size = 0, cfe2_size = 0;
+ 	int ret;
+ 	int bf1, bf2;
++	int seq1 = 0, seq2 = 0;
++	int tag1 = -ENOENT, tag2 = -ENOENT;
+ 
+ 	buf = kzalloc(master->erasesize, GFP_KERNEL);
+ 	if (!buf)
+ 		return -ENOMEM;
+ 
+-	cfe_off = img1_off;
++	cfe1_off = img1_off;
+ 	ret = jffs2_find_file(master, buf, CFERAM_NAME, CFERAM_NAME_LEN,
+-			      &cfe_off, img1_size, &cfe1_name, &cfe1_size);
++			      &cfe1_off, img1_size, &cfe1_name, &cfe1_size);
++	if (!ret)
++		tag1 = mstc_tag_read(master, cfe1_off, &seq1, &len1);
+ 
+-	cfe_off = img2_off;
++	cfe2_off = img2_off;
+ 	ret = jffs2_find_file(master, buf, CFERAM_NAME, CFERAM_NAME_LEN,
+-			      &cfe_off, img2_size, &cfe2_name, &cfe2_size);
++			      &cfe2_off, img2_size, &cfe2_name, &cfe2_size);
++	if (!ret)
++		tag2 = mstc_tag_read(master, cfe2_off, &seq2, &len2);
+ 
+ 	bf1 = cferam_bootflag_value(cfe1_name, cfe1_size);
+ 	if (bf1 >= 0)
+@@ -326,6 +391,17 @@ static int mtdsplit_parse_bcm_wfi_split(struct mtd_info *master,
+ 	if (bf2 >= 0)
+ 		printk("cferam: bootflag2=%d\n", bf2);
+ 
++	if (!tag1 && !tag2) {
++		bf1 = seq1;
++		bf2 = seq2;
++		printk("mstc: image sequence %d and %d\n", bf1, bf2);
++	}
++
++	if (!tag1)
++		img1_size = min(img1_size, cfe1_off - img1_off + len1);
++	if (!tag2)
++		img2_size = min(img2_size, cfe2_off - img2_off + len2);
++
+ 	kfree(cfe1_name);
+ 	kfree(cfe2_name);
+ 
+-- 
+2.47.3
+

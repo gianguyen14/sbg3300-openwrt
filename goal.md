@@ -55,7 +55,7 @@ Mã Broadcom trên mạng, DTS của máy khác và báo cáo cũ chỉ để g�
 | E5 | CFE chấp nhận switch ID `0x53115` hoặc `0x53125` | `cferam.000` `0x8060ff80` | Log boot báo BCM53125 |
 | E6 | CFE đặt cổng IMP 1 Gbps full duplex | `cferam.000` `0x8060ffb4` | `fixed-link` hai đầu 1000/full |
 | E7 | Giữ reset khoảng 5 giây thì dừng ở CFE, IP `192.168.1.1` | `cferam.000` `0x80604050` | Giữ nguyên `cferam.000` |
-| E8 | Trên NAND, web CFE từ chối ảnh kiểu tag như file `.bin` gốc | `cferam.000` `0x8060a160` | File nạp có đuôi WFI `0x5732`, chip `0x63268`, flash type 3, CRC đúng |
+| E8 | Bootloader trong máy (block 0, của Zyxel) nhận ảnh kiểu tag, ghi tag ở đầu bank, JFFS2 ở khối kế. `cferam.000` trong file chỉ là CFE mẫu, không biết board này | log serial công khai, kernel gốc `0x8021f15c`/`0x8021f2f8`, ảnh đã boot trên máy; xem `docs/BOOTLOADER.md` | File nạp giống khuôn `.bin` gốc, chỉ khác thân và CRC |
 | E9 | Web CFE ghi vào bank không phải bank vừa boot | `cferam.000` `0x80609c88` | Kế hoạch nạp luôn chừa một bank tốt |
 | E10 | JFFS2 gốc bắt đầu ở `0x20000`, có `cferam.000` và `vmlinux.lz`, CRC thân `fa13f3d1` | File `.bin`, đầu tag offset 216 | Ảnh có đủ hai tệp đúng tên; `cferam.000` trùng SHA-256 |
 | E11 | SROM rev 8, big-endian, 220 từ dữ liệu + 4 từ 0, MAC trống | `bcm6362_map.bin` | SROM cho b43 dài 440 byte, MAC lấy từ máy |
@@ -74,8 +74,8 @@ Chạy test: `python3 -I tools/proof.py --level T0`.
 |---|---|---|
 | **T0 Nguồn chuẩn** | SHA-256, CRC tag và thân, trích lại đủ E1–E11 | Firmware gốc bị đổi 1 byte |
 | **T1 Cấu hình** | DTB trong file cuối khớp E1–E6; kernel có `b53_spi`, HSSPI, patch RGMII 110 | DTB MDIO ngày 13/12; DTB dùng GPIO 2, 5, 6 làm LED (trùng chân NAND) |
-| **T2 File nạp** | Giải ngược file: JFFS2, tên tệp, WFI, CRC, kích thước, vùng nhớ khi nạp kernel | Thiếu `cferam.000`; sai CRC; đưa nguyên `.bin` gốc vào web CFE |
-| **T3 Chạy mã CFE gốc** | Giả lập MIPS chạy **chính các hàm của `cferam.000`**: nhận file, chọn bank, ghi NAND ảo, tìm và giải nén kernel. Đối chứng: payload gốc đóng WFI phải qua | Tất cả mẫu hỏng ở T2; mất điện giữa lúc ghi |
+| **T2 File nạp** | Giải ngược file: tag, JFFS2, tên tệp, CRC, kích thước | Thiếu `cferam.000`; sai CRC; đưa ảnh WFI vào |
+| **T3 Nạp và boot** | Mô hình bootloader: kernel gốc chọn bank, mã CFE gốc tìm và giải nén kernel, trình ghi theo mã GPL Zyxel. Đối chứng: `.bin` gốc phải nạp và boot được | Tất cả mẫu hỏng ở T2; mất điện giữa lúc ghi; khối hỏng |
 | **T4 Phần mềm** | QEMU MIPS big-endian chạy rootfs: LuCI, SSH, tường lửa, giữ cấu hình, `sysupgrade`. Không thay cho test phần cứng | SSH mở ở WAN bằng mật khẩu trống |
 | **T5 Giao tiếp phần cứng** | So chuỗi lệnh SPI tới switch và bước bật Wi-Fi của driver mới với `bcm_enet.ko`, `wl.ko` | Sai byte lệnh, sai chip select, sai thứ tự bật |
 | **T6 Máy thật, chạy từ RAM** | Không ghi NAND từ OpenWrt: nhận switch, 5 cổng, Wi-Fi, USB, LED, nút, tải 24 giờ. So với cùng máy chạy bản gốc | Rút dây, tắt nguồn đột ngột |
@@ -87,7 +87,7 @@ Web CFE luôn ghi ảnh tải lên vào NAND, kể cả khi OpenWrt sau đó ch�
 ## 6. Thứ tự làm
 
 1. Viết bộ trích minh chứng và T0.
-2. Tạo file cứu máy WFI từ payload gốc, cho qua T2 và T3. **Làm trước mọi lần nạp tiếp theo.**
+2. File cứu máy là chính `V1.01(AADY.9)C0.bin`; cho qua T2 và T3 làm đối chứng.
 3. Sửa LAN sang HS-SPI, thay các test MDIO, qua T1 và T5.
 4. Viết lại bộ đóng gói và phần nạp kernel (hiện không có trong repo), qua T2 và T3.
 5. Chạy T6 với ảnh RAM.

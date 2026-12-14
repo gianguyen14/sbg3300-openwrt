@@ -3,8 +3,10 @@
 """Đóng gói file nạp cho SBG3300 từ firmware gốc của người dùng.
 
   pack.py cferam   <ra>          trích cferam.000
-  pack.py recovery <ra>          firmware gốc đóng kiểu WFI, nạp được ở web CFE
-  pack.py tagged   <vao.w> <ra>  bọc ảnh WFI của OpenWrt theo khuôn file .bin gốc
+  pack.py tagged   <vao.w> <ra>  bọc ảnh OpenWrt theo khuôn file .bin gốc của Zyxel
+
+Trang upload của bootloader (giữ reset khi bật nguồn) nhận file kiểu tag này.
+File cứu máy chính là V1.01(AADY.9)C0.bin, không cần tạo gì thêm.
 """
 import os
 import struct
@@ -15,10 +17,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stockproof.stock import PAYLOAD_OFF, Stock, bcm_crc  # noqa: E402
 
 WFI = struct.pack(">4I", 0x5732, 0x63268, 3, 0)
-
-
-def wfi(payload):
-    return payload + struct.pack(">I", bcm_crc(payload)) + WFI
 
 
 def unwfi(image):
@@ -45,8 +43,6 @@ def main(a):
     s = Stock()
     if a[:1] == ["cferam"] and len(a) == 2:
         out = s.cferam
-    elif a[:1] == ["recovery"] and len(a) == 2:
-        out = wfi(s.payload)
     elif a[:1] == ["tagged"] and len(a) == 3:
         with open(a[1], "rb") as f:
             out = tagged(s, unwfi(f.read()))

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Chạy bộ test có minh chứng từ firmware gốc.
 
-  tools/proof.py [--level T0 ...] [--image file.w] [--dtb x.dtb]
+  tools/proof.py [--level T0 ...] [--image file.bin] [--dtb x.dtb]
                  [--vmlinux vmlinux] [--config kernel.config] [--rootfs dir]
                  [--out reports/EVIDENCE.md]
 
@@ -28,7 +28,7 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks
             raise
 
 
-DIR_FILES = {"image": "sbg3300-openwrt-cfe.w", "tagged": "sbg3300-openwrt-tagged.bin",
+DIR_FILES = {"image": "sbg3300-openwrt-recovery.bin",
              "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko",
              "config": "kernel.config", "rootfs": "rootfs"}
 
@@ -45,8 +45,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stock")
     ap.add_argument("--level", nargs="*")
-    ap.add_argument("--image", help="ảnh nạp qua web CFE (đuôi WFI)")
-    ap.add_argument("--tagged", help="ảnh nạp qua web của firmware gốc")
+    ap.add_argument("--image", help="file nạp qua trang upload của bootloader")
     ap.add_argument("--dtb")
     ap.add_argument("--vmlinux")
     ap.add_argument("--bcma", help="bcma.ko chưa strip")
@@ -66,7 +65,7 @@ def main():
                 setattr(a, k, p)
     s = Stock(a.stock)
     ctx = fw.Ctx(stock=s, stock_bytes=s.data, oracle=Oracle(s), debug=a.debug,
-                 image=rd(a.image), tagged=rd(a.tagged), dtb=rd(a.dtb),
+                 image=rd(a.image), dtb=rd(a.dtb),
                  vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs,
                  bcma=rd(a.bcma), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
                  malta_kernel=a.malta and os.path.join(a.malta, "openwrt-malta-be-generic-kernel.bin"),
@@ -89,7 +88,7 @@ def main():
     n = {k: sum(r[1] == k for r in res) for k in (fw.PASS, fw.FAIL, fw.UNPROVEN)}
     print("Tổng:", ", ".join(f"{v} {k}" for k, v in n.items()))
     if a.out:
-        files = [("firmware gốc", s.data), ("ảnh CFE", ctx.image), ("ảnh web gốc", ctx.tagged),
+        files = [("firmware gốc", s.data), ("file nạp", ctx.image),
                  ("DTB", ctx.dtb), ("vmlinux", ctx.vmlinux)]
         hdr = ["# Bảng minh chứng", "",
                f"Sinh tự động bởi `tools/proof.py` ngày {datetime.date.today():%d/%m/%Y}. Không sửa tay.", "",

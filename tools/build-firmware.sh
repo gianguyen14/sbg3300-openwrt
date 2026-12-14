@@ -33,6 +33,9 @@ for p in kmod-b43 broadcom-6362-sprom kmod-leds-bcm6328 luci wpad-basic-mbedtls 
 done
 make -j"$JOBS" download
 make -j"$JOBS" tools/install toolchain/install
+# gói bcm63xx-cfe ghi lại cả thư mục staging, nên chép cferam.000 sau khi nó cài xong
+make -j"$JOBS" target/compile
+make -j"$JOBS" package/compile
 
 # cferam.000 là tệp của Zyxel: lấy từ firmware gốc của người dùng, không lưu trong Git
 IMG="$(make --no-print-directory val.STAGING_DIR_IMAGE | tail -1)"
@@ -44,11 +47,9 @@ BIN=bin/targets/bmips/bcm63268
 N=openwrt-bmips-bcm63268-zyxel_sbg3300-n000
 K="$(echo build_dir/target-mips*/linux-bmips_bcm63268)"
 rm -rf "$OUT"; mkdir -p "$OUT"
-cp "$BIN/$N-squashfs-cfe.bin" "$OUT/sbg3300-openwrt-cfe.w"
 cp "$BIN/$N-squashfs-sysupgrade.bin" "$OUT/sbg3300-openwrt-sysupgrade.bin"
 cp "$BIN/$N.manifest" "$OUT/packages.manifest"
-python3 -I "$ROOT/tools/pack.py" tagged "$OUT/sbg3300-openwrt-cfe.w" "$OUT/sbg3300-openwrt-tagged.bin"
-python3 -I "$ROOT/tools/pack.py" recovery "$OUT/LOCAL-ONLY-stock-recovery.w"
+python3 -I "$ROOT/tools/pack.py" tagged "$BIN/$N-squashfs-cfe.bin" "$OUT/sbg3300-openwrt-recovery.bin"
 cp "$K/image-bcm63168-zyxel-sbg3300-n000.dtb" "$OUT/board.dtb"
 cp "$K"/linux-6.*/vmlinux "$OUT/vmlinux.elf"
 cp "$K"/linux-6.*/.config "$OUT/kernel.config"

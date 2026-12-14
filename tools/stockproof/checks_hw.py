@@ -6,8 +6,8 @@ import struct
 from elftools.elf.elffile import ELFFile
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 
-from .cfe_emu import BLK, FLASH_SIZE
-from .checks_image import Device, wfi
+from .cfe_emu import BLK
+from .checks_image import TOTAL, body, installed, retag
 from .fdt import Fdt
 from .framework import Row, check, mutant
 from .kmod import B53SpiSlave, Elf, Machine
@@ -330,26 +330,31 @@ def split(x, dev):
     return res
 
 
-@check("T5", "T5.5", "Kernel tìm đúng bank mà CFE gốc vừa ghi, ở cả hai bố cục NAND",
-       "E9, log máy", ["velf", "types", "image", "dtb"])
+@check("T5", "T5.5", "Kernel gắn đúng rootfs của bank vừa boot qua 4 lần nạp liên tiếp",
+       "kernel gốc 0x8021f2f8", ["velf", "types", "image", "dtb"])
 def t5_split(x):
     out, ok = [], True
-    ubi = x.image.find(b"UBI#")
-    for live in (False, True):
-        d = Device(x.stock, live=live)
-        d.boot()
-        for _ in range(3):              # nạp luân phiên cả hai bank
-            d.flash(x.image)
-            r = d.boot()
-            want = r[2] + ubi
-            p = split(x, d)
-            ok &= "ubi" in p and p["ubi"][0] == want and \
-                p["ubi"][0] + p["ubi"][1] <= 0x7B00000 and \
-                (r[2] > 0x3000000 or p["ubi"][0] + p["ubi"][1] <= 0x3D80000)
-            out.append(f"bank {r[2]:#x}: ubi {p.get('ubi', (0,))[0]:#x}")
-    return Row("cferam.000 0x80606f30 chọn bank", "UBI nằm trong bank vừa boot", out, ok)
+    ubi = body(x.image).find(b"UBI#")
+    d = installed(x)
+    for i in range(4):
+        # rác UBI của lần cài trước nằm ngoài phần được ghi
+        d.n.data[0x3C00000:0x3C00004] = d.n.data[0x7A00000:0x7A00004] = b"UBI#"
+        d.flash(x.image)
+        r = d.boot()
+        p = split(x, d)
+        if getattr(x, "old_rule", False):       # luật cũ: hòa tên thì lấy bank 1
+            r = (*r[:2], 1, 2 * BLK)
+        a, n = p.get("ubi", (0, 0))
+        ok &= a == r[3] + ubi and a + n == r[3] + TOTAL
+        out.append(f"bank {r[2]}: ubi {a:#x}+{n:#x}")
+    return Row("chọn theo số thứ tự trong tag", f"ubi = JFFS2 + {ubi:#x}, hết ở cuối ảnh", out, ok)
+
+
+@mutant(t5_split, "chọn bank theo tên cferam.000 (mã OpenWrt chưa vá)")
+def _(x):
+    x.old_rule = True
 
 
 @mutant(t5_split, "ảnh không có UBI")
 def _(x):
-    x.image = wfi(x.image[:-20].replace(b"UBI#", b"XBI#"))
+    x.image = retag(x.image, body(x.image).replace(b"UBI#", b"XBI#"))

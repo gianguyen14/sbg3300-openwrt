@@ -4,22 +4,20 @@ Bản này **chưa chạy thử trên máy thật**. Nó mới qua các test T0�
 
 ## Chọn file
 
-| Trang web đang mở | File nạp |
+| Đang ở đâu | File nạp |
 |---|---|
-| Trang cứu máy của CFE (giữ reset lúc bật nguồn, địa chỉ `192.168.1.1`) | `sbg3300-openwrt-cfe.w` |
-| Trang quản trị của firmware Zyxel gốc | `sbg3300-openwrt-tagged.bin` |
+| Trang trắng chỉ có nút chọn file (giữ reset lúc bật nguồn) | `sbg3300-openwrt-recovery.bin` |
 | OpenWrt đang chạy (System → Backup / Flash Firmware) | `sbg3300-openwrt-sysupgrade.bin` |
+| Muốn quay về firmware Zyxel, từ trang trắng | `V1.01(AADY.9)C0.bin` gốc |
 
-Mã `cferam.000` trong firmware gốc từ chối file kiểu tag (cả `.bin` gốc) với dòng
-`Image is not a valid NAND flash image`. Nếu trang cứu máy từ chối file `.w`,
-thử file `-tagged.bin`: các ảnh OpenWrt trước đây của máy này là kiểu tag.
+Trang trắng là của bootloader Zyxel nằm ở block 0 của NAND. Cả file OpenWrt lẫn
+file gốc đều không ghi vào đó, nên luôn nạp lại được bằng cách giữ reset.
 
 ## Trước khi nạp
 
-1. Tạo file cứu máy từ firmware gốc: `python3 tools/pack.py recovery stock-recovery.w`.
-   Để sẵn file này trên máy tính.
-2. Máy có hai bank. Mỗi lần nạp qua CFE ghi vào bank **không** phải bank vừa chạy,
-   nên lần nạp đầu còn giữ bản cũ. **Lần nạp thứ hai sẽ ghi đè bản cũ.**
+1. Để sẵn file gốc `V1.01(AADY.9)C0.bin` trên máy tính.
+2. Máy có hai bank và mỗi lần nạp ghi vào bank đang không chạy. Nạp OpenWrt lần
+   thứ hai sẽ ghi đè bản Zyxel còn trong máy.
 
 ## Nạp
 
@@ -27,8 +25,8 @@ thử file `-tagged.bin`: các ảnh OpenWrt trước đây của máy này là 
 2. Giữ reset, bật nguồn, giữ khoảng 5 giây.
 3. Mở `http://192.168.1.1`, tải file lên, chờ ít nhất 3 phút, không rút điện.
 4. Vào lại `http://192.168.1.1`. Tài khoản `root`, chưa có mật khẩu: đặt ngay.
-5. Nếu LAN không lên: SSH và web đều bị chặn ở WAN theo mặc định, nên hãy
-   nạp `stock-recovery.w` bằng trang CFE.
+5. Nếu LAN không lên: SSH và web bị chặn ở WAN theo mặc định, nên hãy giữ reset
+   để vào lại trang trắng và nạp file gốc.
 
 ## Gửi lại kết quả (T6)
 

@@ -15,7 +15,5 @@ jobs:
           persist-credentials: false
       - run: pip install --user unicorn pyelftools
       - run: python3 tools/proof.py --level T0
-      - name: Đóng gói bản gốc rồi cho chính CFE gốc nạp và boot
-        run: |
-          python3 tools/pack.py recovery /tmp/r.w
-          python3 tools/proof.py --level T2 --image /tmp/r.w --tagged 'V1.01(AADY.9)C0.bin'
+      - name: Nạp và boot chính firmware gốc trên mô hình bootloader
+        run: python3 tools/proof.py --level T2 --image 'V1.01(AADY.9)C0.bin'
