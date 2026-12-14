@@ -62,7 +62,9 @@ Mã Broadcom trên mạng, DTS của máy khác và báo cáo cũ chỉ để g�
 
 E8 và E9 đã được xác nhận bằng cách **chạy chính mã `cferam.000`** trong giả lập (`tools/stockproof/cfe_emu.py`), chưa quan sát trên thiết bị. Riêng E9: ý nghĩa của byte `0x80600fff` (bank vừa boot) là suy luận. E7 mới chỉ đọc từ mã máy.
 
-Log máy thật ghi `rootfs` ở `0x4020000`, khác bảng CFE tạo cho NVRAM mới (`rootfs2` ở `0x3d80000`). Vì vậy OpenWrt phải đọc bảng phân vùng từ NVRAM của máy, không viết cứng.
+Log máy thật ghi `rootfs` ở `0x4020000`, khác bảng CFE tạo cho NVRAM mới (`rootfs2` ở `0x3d80000`). Đó là bank 2 ở `0x4000000` cộng một khối chứa tag: file `.bin` gốc được ghi thẳng xuống bank. Giả lập với bảng NVRAM này cho thấy `cferam.000` giữ nguyên bảng của máy và boot được (test T3.6). Vì vậy OpenWrt phải **tìm bank bằng cách quét**, không viết cứng offset của `rootfs2`.
+
+**Còn mở:** máy thật đã nhận các ảnh OpenWrt kiểu tag trước đây, trong khi web của `cferam.000` từ chối kiểu này. Boot ROM trong block 0 không có trong file gốc nên chưa biết trang nào đã nhận. Vì vậy mỗi bản phát hành có **cả hai định dạng**.
 
 Chạy test: `python3 -I tools/proof.py --level T0`.
 

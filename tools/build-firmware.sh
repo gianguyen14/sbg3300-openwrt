@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build OpenWrt cho Zyxel SBG3300-N000 từ commit đã ghim rồi đóng gói file nạp.
+#   SBG3300_STOCK=/duong/dan/V1.01(AADY.9)C0.bin tools/build-firmware.sh [thư mục build]
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TREE="${1:-$ROOT/../build/openwrt}"
+BASE=5edcc1c43cb97048b506168fbbe00538956796d6
+OUT="$ROOT/builds/stockproven"
+JOBS="${JOBS:-$(nproc)}"
+export SBG3300_STOCK="${SBG3300_STOCK:-$ROOT/V1.01(AADY.9)C0.bin}"
+
+if [ ! -d "$TREE/.git" ]; then
+	git clone https://github.com/openwrt/openwrt.git "$TREE"
+fi
+cd "$TREE"
+test -z "$(git status --porcelain --untracked-files=no)" || { echo "cây OpenWrt có sửa đổi chưa commit" >&2; exit 1; }
+git checkout -q -B sbg3300 "$BASE"
+git -c user.name=sbg3300 -c user.email=sbg3300@users.noreply.github.com \
+	am -q --committer-date-is-author-date "$ROOT"/patches/stockproven/*.patch
+[ -d feeds/luci ] || ./scripts/feeds update -a
+./scripts/feeds install -a >/dev/null
+
+cp "$ROOT/configs/sbg3300_stockproven.config" .config
+[ "$(id -u)" != 0 ] || export FORCE_UNSAFE_CONFIGURE=1
+make defconfig
+for p in kmod-b43 broadcom-6362-sprom kmod-leds-bcm6328 luci wpad-basic-mbedtls nand-utils; do
+	grep -qx "CONFIG_PACKAGE_$p=y" .config || { echo "thiếu gói $p" >&2; exit 1; }
+done
+make -j"$JOBS" download
+make -j"$JOBS" tools/install toolchain/install
+
+# cferam.000 là tệp của Zyxel: lấy từ firmware gốc của người dùng, không lưu trong Git
+IMG="$(make --no-print-directory val.STAGING_DIR_IMAGE | tail -1)"
+mkdir -p "$IMG/bcm63xx-cfe/zyxel,sbg3300-n000"
+python3 -I "$ROOT/tools/pack.py" cferam "$IMG/bcm63xx-cfe/zyxel,sbg3300-n000/cferam.000"
+make -j"$JOBS"
+
+BIN=bin/targets/bmips/bcm63268
+N=openwrt-bmips-bcm63268-zyxel_sbg3300-n000
+K="$(echo build_dir/target-mips*/linux-bmips_bcm63268)"
+rm -rf "$OUT"; mkdir -p "$OUT"
+cp "$BIN/$N-squashfs-cfe.bin" "$OUT/sbg3300-openwrt-cfe.w"
+cp "$BIN/$N-squashfs-sysupgrade.bin" "$OUT/sbg3300-openwrt-sysupgrade.bin"
+cp "$BIN/$N.manifest" "$OUT/packages.manifest"
+python3 -I "$ROOT/tools/pack.py" tagged "$OUT/sbg3300-openwrt-cfe.w" "$OUT/sbg3300-openwrt-tagged.bin"
+python3 -I "$ROOT/tools/pack.py" recovery "$OUT/LOCAL-ONLY-stock-recovery.w"
+cp "$K/image-bcm63168-zyxel-sbg3300-n000.dtb" "$OUT/board.dtb"
+cp "$K"/linux-6.*/vmlinux "$OUT/vmlinux.elf"
+cp "$K"/linux-6.*/.config "$OUT/kernel.config"
+cp .config "$OUT/openwrt.config"
+(cd "$OUT" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)

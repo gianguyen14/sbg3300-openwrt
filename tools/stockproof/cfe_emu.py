@@ -44,7 +44,7 @@ F_KMEMINIT = 0x80612800
 HEAP_LEN = 0x100000              # lui a2,0x10 tại 0x8060b9cc
 G_BOOT_BANK = 0x80600FFF
 G_SEQ_CACHE = (0x8062DDDC, 0x8062DCDC)
-G_BOOT_SEL = 0x8062E9A4         # '0' = boot ảnh trước
+G_BOOT_SEL = 0x8062E9A4         # bootline p=: '0' = ảnh mới nhất, '1' = ảnh trước
 G_PARM_LEN = 0x8062DCD8
 G_FORCED = 0x80600FF4
 
@@ -105,20 +105,28 @@ class Nand:
         return bytes(self.data[b * BLK + off:b * BLK + off + n])
 
 
-def make_nvram(board=b"963168MXH_17A"):
+# Bố cục trên máy thật: rootfs2 ở giữa chip (log: rootfs 0x4020000 = bank + khối tag)
+LIVE_LAYOUT = ((0, 0x20000), (0x20000, 0x3FE0000), (0x4000000, 0x3AE0000),
+               (0x7B00000, 0x400000), (0x7F00000, 0x100000))
+
+
+def make_nvram(board=b"963168MXH_17A", layout=None):
     """NVRAM tối thiểu hợp lệ (không chứa MAC/serial thật)."""
     nv = bytearray(NVRAM_LEN)
     struct.pack_into(">I", nv, 0, 6)
     line = b"e=192.168.1.1:ffffff00 h=192.168.1.100 g= r=f f=vmlinux i=bcm963xx_fs_kernel d=1 p=0 "
     nv[4:4 + len(line)] = line
     nv[260:260 + len(board)] = board
+    for i, (off, size) in enumerate(layout or ()):
+        struct.pack_into(">I", nv, 592 + 4 * i, off // 1024)
+        struct.pack_into(">I", nv, 612 + 4 * i, size // 1024)
     struct.pack_into(">I", nv, NVRAM_LEN - 4, 0)
     struct.pack_into(">I", nv, NVRAM_LEN - 4, bcm_crc(bytes(nv)))
     return bytes(nv)
 
 
 class Cfe:
-    def __init__(self, cferam, nand, boot_bank=1):
+    def __init__(self, cferam, nand, boot_bank=1, boot_sel="0"):
         self.nand, self.log, self.jumped = nand, [], None
         self.rebooted = False
         self.calls = []
@@ -136,7 +144,7 @@ class Cfe:
         self.w32(G_HEAP, heap)
         self.w32(G_WORKBUF, self.workbuf)
         self.w8(G_BOOT_BANK, boot_bank)
-        self.w8(G_BOOT_SEL, ord("1"))
+        self.w8(G_BOOT_SEL, ord(boot_sel))
         self.fn = {}
         tbl = struct.unpack(">8I", self.r(G_NANDINFO + 36, 32))
         for a, f in zip(tbl, (self._erase, self._read, self._write, self._nsec,
