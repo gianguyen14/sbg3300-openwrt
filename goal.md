@@ -5,6 +5,11 @@ Build được một firmware OpenWrt hoàn chỉnh, cài bền vào NAND, và v
 
 Vì sao phải có luật này: `tools/check-sbg3300-integrated-dtb.py` trong repo viết cứng `switch@1e` dưới MDIO. Nó báo PASS trong khi firmware gốc dùng HS-SPI.
 
+## Tình trạng ngày 14/12/2026
+
+- T0–T5: 33/33 PASS trên file phát hành, xem `reports/EVIDENCE.md`. Hai lần build sạch cho file giống hệt.
+- T6 (chạy trên máy) và T7 (dùng thật): **chưa làm**, cần chủ máy nạp thử.
+
 ## 1. Thế nào là "hoàn chỉnh"
 
 | Phần | Đạt khi |

@@ -109,6 +109,23 @@ def _(x):
     x.image = retag(x.image, flip(b, b.find(x.stock.cferam[4096:4160])))
 
 
+@check("T2", "T2.3", "Đầu vmlinux.lz: kiểu nén như bản Zyxel, địa chỉ nạp như ảnh đã boot trên máy",
+       "E8, vmlinux.lz gốc", ["image"])
+def t2_head(x):
+    want = (x.stock.vmlinux_lz[12:17].hex(), "0x82000000", "0x82000000")
+    b = body(x.image)
+    h = Jffs2(b[b.find(b"2-openwrt") // BLK * BLK:]).read("vmlinux.lz")
+    load, entry = struct.unpack_from(">II", h)
+    got = (h[12:17].hex(), hex(load), hex(entry))
+    return Row("vmlinux.lz gốc, byte 12..16 (LZMA lc/lp/pb, từ điển 4 MiB)", want, got, got == want)
+
+
+@mutant(t2_head, "từ điển LZMA 8 MiB (mặc định của OpenWrt)")
+def _(x):
+    h = bytes.fromhex("6d00004000")
+    x.image = x.image.replace(h, bytes.fromhex("6d00008000"))
+
+
 # --- T3 --------------------------------------------------------------------
 def installed(x, bad=()):
     """Máy có firmware gốc ở bank 1; đối chứng: bản gốc phải boot."""
@@ -245,7 +262,7 @@ def t3_reloc(x):
             size = max(size, va + fs - target)
     tail = c.r(target + size, 4096 + len(x.dtb))
     dtb_ok = x.dtb in tail or x.dtb in c.r(target, size + len(x.dtb) + 4096)
-    return Row("CFE giải nén tới 0x81000000", "nhảy vào 0x80010000",
+    return Row("CFE giải nén tới 0x82000000", "nhảy vào 0x80010000",
                f"pc {pc:#x}, kernel {size} byte, DTB đúng: {dtb_ok}", ok and dtb_ok)
 
 

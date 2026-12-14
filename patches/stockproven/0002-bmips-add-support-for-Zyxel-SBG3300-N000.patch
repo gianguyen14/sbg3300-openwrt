@@ -16,8 +16,8 @@ Signed-off-by: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
  .../base-files/etc/board.d/02_network         |   3 +-
  .../base-files/lib/upgrade/platform.sh        |   3 +-
  .../bmips/dts/bcm63168-zyxel-sbg3300-n000.dts | 311 ++++++++++++++++++
- target/linux/bmips/image/bcm63268.mk          |  20 ++
- 5 files changed, 341 insertions(+), 2 deletions(-)
+ target/linux/bmips/image/bcm63268.mk          |  23 ++
+ 5 files changed, 344 insertions(+), 2 deletions(-)
  create mode 100644 target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
 
 diff --git a/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds b/target/linux/bmips/bcm63268/base-files/etc/board.d/01_leds
@@ -383,10 +383,10 @@ index 0000000000..ceab4fd3a6
 +	status = "okay";
 +};
 diff --git a/target/linux/bmips/image/bcm63268.mk b/target/linux/bmips/image/bcm63268.mk
-index 49fc8626cd..b28819ddfe 100644
+index 49fc8626cd..81138f7d6e 100644
 --- a/target/linux/bmips/image/bcm63268.mk
 +++ b/target/linux/bmips/image/bcm63268.mk
-@@ -154,3 +154,23 @@ define Device/smartrg_sr505n
+@@ -154,3 +154,26 @@ define Device/smartrg_sr505n
      kmod-leds-bcm6328
  endef
  TARGET_DEVICES += smartrg_sr505n
@@ -395,6 +395,9 @@ index 49fc8626cd..b28819ddfe 100644
 +  $(Device/bcm63xx-nand)
 +  DEVICE_VENDOR := Zyxel
 +  DEVICE_MODEL := SBG3300-N000
++  # same LZMA dictionary as the stock kernel, load address known to boot
++  KERNEL := kernel-bin | append-dtb | relocate-kernel | lzma -d22 | cfe-jffs2-kernel
++  DEVICE_LOADADDR := 0x82000000
 +  CHIP_ID := 63268
 +  SOC := bcm63168
 +  CFE_RAM_FILE := zyxel,sbg3300-n000/cferam.000
