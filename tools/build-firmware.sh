@@ -8,6 +8,7 @@ TREE="${1:-$ROOT/../build/openwrt}"
 BASE=5edcc1c43cb97048b506168fbbe00538956796d6
 OUT="$ROOT/builds/stockproven"
 JOBS="${JOBS:-$(nproc)}"
+export DOWNLOAD_MIRROR="${DOWNLOAD_MIRROR:-https://sources.cdn.openwrt.org}"
 export SBG3300_STOCK="${SBG3300_STOCK:-$ROOT/V1.01(AADY.9)C0.bin}"
 
 if [ ! -d "$TREE/.git" ]; then
@@ -18,7 +19,10 @@ test -z "$(git status --porcelain --untracked-files=no)" || { echo "cây OpenWrt
 git checkout -q -B sbg3300 "$BASE"
 git -c user.name=sbg3300 -c user.email=sbg3300@users.noreply.github.com \
 	am -q --committer-date-is-author-date "$ROOT"/patches/stockproven/*.patch
-[ -d feeds/luci ] || ./scripts/feeds update -a
+if ! cmp -s "$ROOT/configs/sbg3300_feeds.conf" feeds.conf; then
+	cp "$ROOT/configs/sbg3300_feeds.conf" feeds.conf
+	./scripts/feeds update -a
+fi
 ./scripts/feeds install -a >/dev/null
 
 cp "$ROOT/configs/sbg3300_stockproven.config" .config

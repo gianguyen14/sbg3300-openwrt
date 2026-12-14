@@ -20,7 +20,7 @@ from stockproof import framework as fw           # noqa: E402
 from stockproof.oracle import Oracle             # noqa: E402
 from stockproof.stock import Stock, sha256       # noqa: E402
 
-for mod in ("checks_stock", "checks_image", "checks_build", "checks_hw"):
+for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks_hw"):
     try:
         __import__("stockproof." + mod)
     except ModuleNotFoundError as e:
@@ -29,7 +29,7 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_hw"):
 
 
 DIR_FILES = {"image": "sbg3300-openwrt-cfe.w", "tagged": "sbg3300-openwrt-tagged.bin",
-             "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko",
+             "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko",
              "config": "kernel.config", "rootfs": "rootfs"}
 
 
@@ -52,6 +52,9 @@ def main():
     ap.add_argument("--bcma", help="bcma.ko chưa strip")
     ap.add_argument("--config")
     ap.add_argument("--rootfs")
+    ap.add_argument("--sysupgrade")
+    ap.add_argument("--qemu", help="qemu-system-mips (T4)")
+    ap.add_argument("--malta", help="thư mục chứa kernel.bin và rootfs.tar.gz của target malta/be")
     ap.add_argument("--dir", help="thư mục tools/build-firmware.sh tạo ra; điền sẵn mọi đầu vào")
     ap.add_argument("--out")
     ap.add_argument("--debug", action="store_true")
@@ -65,12 +68,18 @@ def main():
     ctx = fw.Ctx(stock=s, stock_bytes=s.data, oracle=Oracle(s), debug=a.debug,
                  image=rd(a.image), tagged=rd(a.tagged), dtb=rd(a.dtb),
                  vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs,
-                 bcma=rd(a.bcma))
+                 bcma=rd(a.bcma), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
+                 malta_kernel=a.malta and os.path.join(a.malta, "openwrt-malta-be-generic-kernel.bin"),
+                 malta_rootfs=a.malta and os.path.join(a.malta, "openwrt-malta-be-rootfs.tar.gz"))
     if ctx.vmlinux:
         from stockproof.checks_hw import Types
         from stockproof.kmod import Elf
         ctx.velf, ctx.types = Elf(ctx.vmlinux), Types(ctx.vmlinux)
-    res = fw.run(ctx, a.level)
+    try:
+        res = fw.run(ctx, a.level)
+    finally:
+        if ctx.vmbox.get("vm"):
+            ctx.vmbox["vm"].stop()
     for c, st, row, note, muts in res:
         print(f"{st:16} {c.id:6} {c.title}" + (f" [{note}]" if note else ""))
         if row:
