@@ -86,6 +86,22 @@ iw: type AP, channel 1 (2412 MHz), width: 20 MHz (no HT), txpower 20.00 dBm
 - Chưa kiểm: thiết bị khác thấy và kết nối được không, tốc độ, độ ổn định. AP đang chạy
   không mã hóa và không HT (b43 không khai báo 802.11n, nên chỉ có 802.11g, tối đa 54 Mbit/s).
 
+Sau đó (chủ máy, 18/12): điện thoại không thấy SSID, đèn WLAN nháy liên tục. Chưa có kết quả
+dò mạng nên chưa biết chiều thu có chạy không.
+
+## Beta4: thêm các bước khởi tạo còn thiếu so với wl gốc (chưa thử trên máy)
+
+Bản vá 0005 (bcma) và 0006 (b43), đối chiếu với wl.ko gốc cho mạch có LNA ngoài
+(SPROM gốc: word 0x5d = 0x0202 → elna2g = 2; boardflags 0x3200 có BFL_EXTLNA):
+
+- RX gain control cho LNA ngoài (b43 bỏ trống `gain_ctl_workarounds_rev7`), bảng rx2tx,
+  bảng AUX ADC, độ trễ tx2rx 0x46, HOSTF5 |= 0x1100. T5.9 so trạng thái radio/PHY/bảng sau
+  bước workarounds: 4 radio, 48 PHY, 152 mục bảng trùng wl gốc.
+- `b43_mac_switch_freq` cho BCM6362 (TSF_CLK_FRAC): T5.10 trùng wl gốc ở cả 3 spurmode.
+- Không ghi CHIPCTL |= 0x40 trên 6362; thêm 6362 vào spuravoid PLL của bcma; thứ tự bật điều
+  khiển công suất phát cho PHY rev ≥ 7. Ba điểm này chưa có test so với wl gốc.
+- Phần lớn thay đổi là chiều thu. Nếu beta4 vẫn không phát, cần dò mạng để tách chiều thu/phát.
+
 ## Cổng (beta2)
 
 - `lan1`: có link, máy tính của chủ máy cắm vào đây. `lan2`–`lan4`, `wan`: không có cáp.

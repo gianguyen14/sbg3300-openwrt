@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:45:00 +0700
+Subject: [PATCH] bmips: bcma: extract SPROM8 elna2g/elna5g and handle BCM6362
+ PMU spuravoid
+
+The Zyxel SBG3300-N000 stock SPROM (/etc/wlan/bcm6362_map.bin) sets
+word 93 (byte offset 0x00ba) to 0x0202 (elna2g=2, elna5g=2), which
+stock wl.ko reads via pci_sromvars (off 0x5d, masks 0x00ff/0xff00) to
+configure N-PHY rev 8 external-LNA RX gain control and init-gain
+backoff. struct ssb_sprom already has elna2g/elna5g fields, so extract
+them in fallback-sprom.c's sprom_extract_r8().
+
+Also add BCMA_CHIP_ID_BCM6362 (rev >= 1, 6362B0) to
+bcma_pmu_spuravoid_pllupdate(), matching stock wl.ko's si_pmu_spuravoid
+and the existing upstream comment ("5357[ab]0, 43236[ab]0, and 6362b0").
+---
+ .../901-bcma-bcm6362-pmu-spuravoid.patch      | 25 +++++++++++++++++++
+ .../files/drivers/bcma/fallback-sprom.c       |  2 ++
+ 2 files changed, 27 insertions(+)
+ create mode 100644 target/linux/bmips/patches-6.18/901-bcma-bcm6362-pmu-spuravoid.patch
+
+diff --git a/target/linux/bmips/patches-6.18/901-bcma-bcm6362-pmu-spuravoid.patch b/target/linux/bmips/patches-6.18/901-bcma-bcm6362-pmu-spuravoid.patch
+new file mode 100644
+index 0000000000..f1f2f3f4f5
+--- /dev/null
++++ b/target/linux/bmips/patches-6.18/901-bcma-bcm6362-pmu-spuravoid.patch
+@@ -0,0 +1,22 @@
++From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
++Subject: [PATCH] bcma: handle BCM6362B0 in bcma_pmu_spuravoid_pllupdate
++
++The upstream comment already lists 6362b0 in the 5357/43236 PLL spur
++avoidance branch (phypll_offset = 0), matching stock wl.ko's
++si_pmu_spuravoid() for chip 0x6362 rev != 0. Add the missing case.
++---
++--- a/drivers/bcma/driver_chipcommon_pmu.c
+++++ b/drivers/bcma/driver_chipcommon_pmu.c
++@@ -502,6 +502,10 @@ void bcma_pmu_spuravoid_pllupdate(struct
++ 	case BCMA_CHIP_ID_BCM5357:
++ 	case BCMA_CHIP_ID_BCM4749:
++ 	case BCMA_CHIP_ID_BCM53572:
+++	case BCMA_CHIP_ID_BCM6362:
+++		if (bus->chipinfo.id == BCMA_CHIP_ID_BCM6362 &&
+++		    bus->chipinfo.rev == 0)
+++			break;
++ 		/* 5357[ab]0, 43236[ab]0, and 6362b0 */
++ 
++ 		/*
++-- 
++2.47.3
+diff --git a/target/linux/generic/files/drivers/bcma/fallback-sprom.c b/target/linux/generic/files/drivers/bcma/fallback-sprom.c
+index 246ffac780..8e2a7c1d4b 100644
+--- a/target/linux/generic/files/drivers/bcma/fallback-sprom.c
++++ b/target/linux/generic/files/drivers/bcma/fallback-sprom.c
+@@ -348,6 +348,8 @@ static void sprom_extract_r8(struct ssb_sprom *out, const u16 *in)
+ 	     SSB_SPROM8_THERMAL_TRESH_SHIFT);
+ 	SPEX(tempoffset, SSB_SPROM8_THERMAL, SSB_SPROM8_THERMAL_OFFSET,
+ 	     SSB_SPROM8_THERMAL_OFFSET_SHIFT);
++	SPEX(elna2g, 0x00ba, 0x00ff, 0);
++	SPEX(elna5g, 0x00ba, 0xff00, 8);
+ 	SPEX(phycal_tempdelta, SSB_SPROM8_TEMPDELTA,
+ 	     SSB_SPROM8_TEMPDELTA_PHYCAL,
+ 	     SSB_SPROM8_TEMPDELTA_PHYCAL_SHIFT);
+-- 
+2.47.3

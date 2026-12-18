@@ -29,7 +29,8 @@ def board(stock):
     d = stock.file(WL_MAP)
     w = lambda o: struct.unpack_from(">H", d, o)[0]   # noqa: E731
     return {"boardrev": w(0x82), "boardflags": w(0x84) | w(0x86) << 16,
-            "boardflags2": w(0x88) | w(0x8A) << 16, "extpa2g": (w(0xAE) >> 8) & 3}
+            "boardflags2": w(0x88) | w(0x8A) << 16, "extpa2g": (w(0xAE) >> 1) & 3,
+            "elna2g": w(0xBA) & 0xFF, "elna5g": w(0xBA) >> 8}
 
 
 def _regs(m, log, names):
@@ -118,12 +119,15 @@ class StockWl:
         e = self._elf.setdefault(id(stock), Elf(data))
         m = self.m = Machine(e)
         b = board(stock)
-        self.log, self.radio, self.phy, self.tab = [], {}, {}, {}
+        self.log, self.radio, self.phy, self.tab, self.mhf = [], {}, {}, {}, {}
         pi, sh = self.pi, self.sh = m.alloc(0x20000), m.alloc(0x1000)
+        pi_nphy = m.alloc(0x10000)
         m.w(pi, bytes(0x20000))
         m.w(sh, bytes(0x1000))
+        m.w(pi_nphy, bytes(0x10000))
         m.w32(pi + PI_SH, sh)
-        m.w32(pi + PI_NPHY, m.alloc(0x10000))
+        m.w32(pi + PI_NPHY, pi_nphy)
+        m.w(pi_nphy + 658, bytes([b["elna2g"], b["elna5g"]]))
         m.w32(pi + PI_PHYREV, PHY_REV)
         m.w(pi + PI_RADIOREV, bytes([radiorev]))
         m.w(pi + PI_BW, b"\x10\x00")                   # 20 MHz
@@ -165,6 +169,12 @@ class StockWl:
             return g
         names.update({"wlc_phy_table_write_nphy": nphy(tw), "wlc_phy_table_read_nphy": nphy(tr),
                       "wlc_phy_write_table": info(tw), "wlc_phy_read_table": info(tr)})
+        def mhf(mm):
+            _, idx, mask, val, _ = mm.args(5)
+            idx &= 0xFF
+            self.mhf[idx] = (self.mhf.get(idx, 0) & ~mask) | (val & mask)
+            return 0
+        names["wlapi_bmac_mhf"] = mhf
         for n in ("osl_delay", "wlc_phyreg_enter", "wlc_phyreg_exit", "wlc_radioreg_enter",
                   "wlc_radioreg_exit", "wlapi_bmac_bw_set"):
             names[n] = lambda mm: 0
@@ -191,10 +201,10 @@ class StockWl:
 class B43:
     """b43.ko của bản build; vị trí trường lấy từ offsets_b43.o."""
 
-    def __init__(self, ko, types, radiorev, ipa=False, poke=()):
+    def __init__(self, ko, types, radiorev, ipa=False, poke=(), sprom_vals=None, chip_id=CHIP):
         m = self.m = Machine(Elf(ko))
         o = types.offs
-        self.log, self.radio, self.phy, self.tab, self.mmio = [], {}, {}, {}, {}
+        self.log, self.radio, self.phy, self.tab, self.mmio, self.shm = [], {}, {}, {}, {}, {}
 
         def new(n):
             a = m.alloc(n)
@@ -205,7 +215,12 @@ class B43:
                          "b43_bus_dev", "ssb_sprom")))
         self.dev, self.wl, self.hw = new(szd["wldev"]), new(szd["wl"]), new(szd["hw"])
         self.phyn, self.bus, self.chan = new(szd["phyn"]), new(szd["bus"]), new(64)
-        sprom = new(szd["sprom"])
+        self.sprom = sprom = new(szd["sprom"])
+        if sprom_vals:
+            bfl_o, el2_o, el5_o = o("ssb_sprom", "boardflags_lo", "elna2g", "elna5g")
+            m.w(sprom + bfl_o, (sprom_vals.get("boardflags_lo", 0) & 0xFFFF).to_bytes(2, "big"))
+            m.w(sprom + el2_o, bytes([sprom_vals.get("elna2g", 0) & 0xFF]))
+            m.w(sprom + el5_o, bytes([sprom_vals.get("elna5g", 0) & 0xFF]))
         d_dev, d_wl, d_phy = o("b43_wldev", "dev", "wl", "phy")
         p_type, p_rev, p_rver, p_rrev, p_n = o("b43_phy", "type", "rev", "radio_ver", "radio_rev", "n")
         m.w32(self.dev + d_dev, self.bus)
@@ -222,7 +237,7 @@ class B43:
         m.w32(self.hw + hc, self.chan)
         m.w32(self.hw + hwidth, 1)                     # NL80211_CHAN_WIDTH_20
         cid, csp = o("b43_bus_dev", "chip_id", "bus_sprom")
-        m.w(self.bus + cid, CHIP.to_bytes(2, "big"))
+        m.w(self.bus + cid, chip_id.to_bytes(2, "big"))
         m.w32(self.bus + csp, sprom)
         self.c_band, self.c_freq, self.c_hw = o("ieee80211_channel", "band", "center_freq", "hw_value")
         names = {}
@@ -232,16 +247,45 @@ class B43:
         add("P", self.phy, "b43_phy_read", "b43_phy_write", and_="b43_phy_mask",
             or_="b43_phy_set", maskset="b43_phy_maskset")
 
+        def nsz(off):
+            return {0x10000000: 1, 0x20000000: 2, 0x30000000: 4}.get(off & 0xF0000000, 4)
+
         def ntw(mm):
             _, off, v = mm.args(3)
-            self.tab[off] = v
-            self.log.append(("T", off, v))
+            k = ((off >> 10) & 0x3F, off & 0x3FF)
+            self.tab[k] = v
+            self.log.append(("T", k[0], k[1], (v,)))
 
         def ntwb(mm):
             _, off, n, data = mm.args(4)
-            self.log.append(("TB", off, n, data))
+            tid, idx, sz = (off >> 10) & 0x3F, off & 0x3FF, nsz(off)
+            vals = tuple(int.from_bytes(m.r(data + i * sz, sz), "big") for i in range(n))
+            for i, x in enumerate(vals):
+                self.tab[(tid, idx + i)] = x
+            self.log.append(("T", tid, idx, vals))
+
+        def ntr(mm):
+            _, off = mm.args(2)
+            return self.tab.get(((off >> 10) & 0x3F, off & 0x3FF), 0)
+
+        def ntrb(mm):
+            _, off, n, data = mm.args(4)
+            tid, idx, sz = (off >> 10) & 0x3F, off & 0x3FF, nsz(off)
+            for i in range(n):
+                m.w(data + i * sz, self.tab.get((tid, idx + i), 0).to_bytes(sz, "big"))
+
+        def shm_r16(mm):
+            _, routing, off = mm.args(3)
+            return self.shm.get((routing & 0xFFFF, off & 0xFFFF), 0)
+
+        def shm_w16(mm):
+            _, routing, off, val = mm.args(4)
+            self.shm[(routing & 0xFFFF, off & 0xFFFF)] = val & 0xFFFF
+
         names.update({"b43_ntab_write": ntw, "b43_ntab_write_bulk": ntwb,
-                      "b43_ntab_read": lambda mm: self.tab.get(mm.args(2)[1], 0)})
+                      "b43_ntab_read": ntr, "b43_ntab_read_bulk": ntrb,
+                      "b43_shm_read16": shm_r16, "b43_shm_write16": shm_w16,
+                      "__udelay": lambda mm: 0, "usleep_range_state": lambda mm: 0})
         for n, f in names.items():
             m.stub(n, f)
 

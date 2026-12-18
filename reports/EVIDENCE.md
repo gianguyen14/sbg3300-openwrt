@@ -1,13 +1,13 @@
 # Bảng minh chứng
 
-Sinh tự động bởi `tools/proof.py` ngày 18/12/2026. Không sửa tay.
+Sinh tự động bởi `tools/proof.py` ngày 19/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `359564f51ee58b833687c179b418a0cdbf2fb38ebf559667e366a5dee80c4154`
+- file nạp: `3002c30f21d386772985c054af23705b2bcabd583a8bbc88d1e7797db5fe1984`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
-- vmlinux: `ca6a484688b2f5b244797294a76b4d1154132678c56cb0eb2503859577b0a494`
+- vmlinux: `0d160208ddd8e539961567a5136f9f567a5c06b22f5c373befcef32db2d42e1b`
 
-Kết quả: 36 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 38 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -47,3 +47,5 @@ Kết quả: 36 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T5 | T5.6 | b43 nạp bảng khởi tạo radio 2057 rev 12 giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_switch_radio_nphy → wlc_phy_init_radio_regs_allbands(regs_2057_rev12) | 37 lệnh ghi ['0x051=0x70', '0x059=0x88', '0x05c=0x20']… | 37 lệnh ghi ['0x051=0x70', '0x059=0x88', '0x05c=0x20']… | ✔ một giá trị trong bảng khởi tạo sai<br>✔ dùng bảng của rev 8 |
 | T5 | T5.7 | b43 đặt kênh 1–14 (2,4 GHz) với đúng lệnh ghi radio như wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_chanspec_set_nphy(0x1001…0x100e), bỏ 10 thanh ghi 5 GHz (wl ghi 0) | 616 lệnh ghi radio trên 14 kênh | 476 lệnh ghi radio | ✔ một byte bảng kênh 1 sai<br>✔ dùng bảng kênh và trình tự của rev 8<br>✔ thiếu 12 lệnh ghi riêng của rev 12 (nhánh PA trong) |
 | T5 | T5.8 | b43 chọn bảng gain phát PA ngoài 2,4 GHz giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_get_epa_gaintbl_nphy → nphy_tpc_txgain_epa_2057rev7 | 128 từ, đầu 1049003e1049003b | 128 từ, đầu 1049003e1049003b | ✔ một mức gain sai<br>✔ radio rev khác (không có bảng) |
+| T5 | T5.9 | b43 lập trình workarounds, RX gainctrl (eLNA), AUX ADC và HOSTF5 giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_workarounds_nphy + gainctrl + backoff_initgain_elna + elna_gainctrl | 4 radio, 48 PHY, 152 mục bảng, HOSTF5=0x1100 | 4 radio, 48 PHY, 152 mục bảng, HOSTF5=0x1100 | ✔ thiếu elna2g trong SPROM (elna2g = 0)<br>✔ thiếu cờ BFL_EXTLNA trong SPROM<br>✔ dùng nhánh radio rev 8 |
+| T5 | T5.10 | b43 đặt TSF_CLK_FRAC cho BCM6362 (spurmode 0/1/2) giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_bmac_switch_macfreq(0/1/2) → TSF_CLK_FRAC_LOW/HIGH (0x62e/0x630) | {0: ('0x8889', '0x8'), 1: ('0x5341', '0x8'), 2: ('0x2082', '0x8')} | {0: ('0x8889', '0x8'), 1: ('0x5341', '0x8'), 2: ('0x2082', '0x8')} | ✔ thiếu nhánh chip_id 0x6362 |

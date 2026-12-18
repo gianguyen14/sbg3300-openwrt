@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:46:00 +0700
+Subject: [PATCH] mac80211: b43: implement BCM6362 N-PHY rev 8 / radio 2057
+ rev 12 workarounds and RX gain control
+
+Comparing stock wl.ko (V1.01(AADY.9)C0) against b43 on the same
+register model for BCM6362 (N-PHY rev 8, radio 2057 rev 12, 2.4 GHz
+external PA + external LNA, elna2g=2) showed six missing or wrong
+initializations in b43:
+
+1. b43_nphy_gain_ctl_workarounds_rev7() is an empty stub; stock wl.ko
+   (wlc_phy_workarounds_nphy_gainctrl_2057_rev3,
+   wlc_phy_backoff_initgain_elna, wlc_phy_elna_gainctrl_workaround)
+   programs all RX LNA1/LNA2/TIA/eLNA gain tables, clip thresholds,
+   CRS minpower, ED-CRS thresholds, and init-gain backoff.
+2. b43_nphy_workarounds_rev7plus() skipped rx2tx_lut (Table 7
+   0x152..0x159 / 0x162..0x169), wrote 0x5c/0x51/0xe1/0xd6 instead of
+   R2057_IPA2G_CASCONV_CORE0/1 (0x64/0xe9 = 0x0f), left Table 8 AUX
+   ADC VMID/gain commented out, omitted PHY 0x1d7/0x1d9/0x1db/0x1dd
+   and AFECTL_C1/C2 0x4c, kept tx2rx_delays[0] at 8 instead of 0x46,
+   and did not set HOSTF5 bits 0x1100.
+3. b43_mac_switch_freq() omitted BCMA_CHIP_ID_BCM6362, leaving
+   TSF_CLK_FRAC_LOW/HIGH unprogrammed (wl.ko writes 0x8889/0x8 at
+   120 MHz, 0x5341/0x8 at 123 MHz, 0x2082/0x8 at 126 MHz).
+4. b43_phy_initn() unconditionally set BCMA_CC_CHIPCTL |= 0x40 when
+   BFL_EXTLNA is set; stock wl.ko does not touch CHIPCTL on 0x6362.
+5. b43_nphy_tx_power_ctrl() enabled TXPCTL_CMD before restoring
+   tx_pwr_idx on PHY rev >= 7 (incomplete TODO); stock wl.ko clears
+   HWPCTLEN|PCTLEN first and enables COEFF|HWPCTLEN|PCTLEN after.
+---
+ ...bcm6362-nphy-rev8-workarounds-gainctrl.patch | 260 ++++++++++++++++++
+ 1 file changed, 260 insertions(+)
+ create mode 100644 package/kernel/mac80211/patches/brcm/881-b43-bcm6362-nphy-rev8-workarounds-gainctrl.patch
+
+diff --git a/package/kernel/mac80211/patches/brcm/881-b43-bcm6362-nphy-rev8-workarounds-gainctrl.patch b/package/kernel/mac80211/patches/brcm/881-b43-bcm6362-nphy-rev8-workarounds-gainctrl.patch
+new file mode 100644
+index 0000000000..a1b2c3d4e5
+--- /dev/null
++++ b/package/kernel/mac80211/patches/brcm/881-b43-bcm6362-nphy-rev8-workarounds-gainctrl.patch
+@@ -0,0 +1,268 @@
++From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
++Subject: [PATCH] b43: implement BCM6362 N-PHY rev 8 workarounds, RX gainctrl, and MAC freq
++
++Implement the missing N-PHY rev 8 / radio 2057 rev 12 workarounds,
++RX gain control (including external LNA gain tables and init-gain
++backoff), AUX ADC VMID/gain tables, MAC TSF clock fraction, and
++rev 7+ TX power control enable ordering proven against stock wl.ko
++for the Zyxel SBG3300-N000 (BCM6362).
++---
++--- a/drivers/net/wireless/broadcom/b43/main.c
+++++ b/drivers/net/wireless/broadcom/b43/main.c
++@@ -3086,7 +3086,8 @@ void b43_mac_switch_freq(struct b43_wlde
++ 	    chip_id == BCMA_CHIP_ID_BCM43224 ||
++ 	    chip_id == BCMA_CHIP_ID_BCM43225 ||
++ 	    chip_id == BCMA_CHIP_ID_BCM43227 ||
++-	    chip_id == BCMA_CHIP_ID_BCM43228) {
+++	    chip_id == BCMA_CHIP_ID_BCM43228 ||
+++	    chip_id == BCMA_CHIP_ID_BCM6362) {
++ 		switch (spurmode) {
++ 		case 2: /* 126 Mhz */
++ 			b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, 0x2082);
++--- a/drivers/net/wireless/broadcom/b43/phy_n.c
+++++ b/drivers/net/wireless/broadcom/b43/phy_n.c
++@@ -2497,7 +2497,128 @@ static void b43_nphy_gain_ctl_workaround
++ 
++ static void b43_nphy_gain_ctl_workarounds_rev7(struct b43_wldev *dev)
++ {
++-	/* TODO - should depend on phy->rev */
+++	struct b43_phy *phy = &dev->phy;
+++	struct ssb_sprom *sprom = dev->dev->bus_sprom;
+++	static const u8 lna1_gain[4] = { 0x08, 0x0d, 0x12, 0x19 };
+++	static const u8 lna2_gain[4] = { 0xfc, 0x06, 0x0a, 0x0f };
+++	static const u8 gain_db[10] = {
+++		0xff, 0x00, 0x03, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06,
+++	};
+++	static const u8 gain_bits[10] = {
+++		0x00, 0x01, 0x02, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
+++	};
+++	u8 elna2g;
+++	u16 ed_crs_hi, ed_crs_lo;
+++	u16 rfseq[2];
+++	u16 tmp;
+++	s16 v0, v1;
+++
+++	if (dev->dev->chip_id != BCMA_CHIP_ID_BCM6362 ||
+++	    phy->rev != 8 || phy->radio_rev != 12 ||
+++	    b43_current_band(dev->wl) != NL80211_BAND_2GHZ)
+++		return;
+++
+++	elna2g = sprom->elna2g;
+++	ed_crs_hi = (elna2g == 2) ? 0x042b : 0x0469;
+++	ed_crs_lo = (elna2g == 2) ? 0x0381 : 0x03ea;
+++
+++	/* wlc_phy_workarounds_nphy_gainctrl_2057_rev3 (2.4 GHz) */
+++	b43_phy_set(dev, B43_NPHY_C1_CGAINI, B43_NPHY_C1_CGAINI_CL2DETECT);
+++	b43_phy_set(dev, B43_NPHY_C2_CGAINI, B43_NPHY_C2_CGAINI_CL2DETECT);
+++
+++	b43_phy_maskset(dev, B43_NPHY_BPHYCRSMINPOWER0, 0xFF00, 0x0046);
+++	b43_phy_maskset(dev, B43_NPHY_CRSMINPOWERU0, 0xFF00, 0x0044);
+++	b43_phy_maskset(dev, B43_NPHY_CRSMINPOWERL0, 0xFF00, 0x0044);
+++
+++	b43_ntab_write_bulk(dev, B43_NTAB8(0, 0x08), 4, lna1_gain);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(1, 0x08), 4, lna1_gain);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(0, 0x10), 4, lna2_gain);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(1, 0x10), 4, lna2_gain);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(0, 0x20), 10, gain_db);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(1, 0x20), 10, gain_db);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(2, 0x20), 10, gain_bits);
+++	b43_ntab_write_bulk(dev, B43_NTAB8(3, 0x20), 10, gain_bits);
+++
+++	b43_phy_write(dev, B43_NPHY_REV3_C1_CLIP_LOGAIN_A, 0x0074);
+++	b43_phy_write(dev, B43_NPHY_REV3_C2_CLIP_LOGAIN_A, 0x0074);
+++	b43_phy_write(dev, B43_NPHY_REV3_C1_CLIP_LOGAIN_B, 0x0018);
+++	b43_phy_write(dev, B43_NPHY_REV3_C2_CLIP_LOGAIN_B, 0x0018);
+++
+++	b43_phy_maskset(dev, B43_PHY_N(0x300), ~0x003f,
+++			(elna2g == 2) ? 0x0034 : 0x0018);
+++	b43_phy_maskset(dev, B43_PHY_N(0x301), ~0x003f,
+++			(elna2g == 2) ? 0x0034 : 0x0018);
+++
+++	if (elna2g == 2) {
+++		s16 lna0, lna1;
+++
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C1_INITGAIN_A);
+++		lna0 = max_t(s16, ((tmp & 0x6) >> 1) - 1, 0);
+++		b43_phy_write(dev, B43_NPHY_REV3_C1_INITGAIN_A,
+++			      (tmp & ~0x6) | (lna0 << 1));
+++
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C2_INITGAIN_A);
+++		lna1 = max_t(s16, ((tmp & 0x6) >> 1) - 1, 0);
+++		b43_phy_write(dev, B43_NPHY_REV3_C2_INITGAIN_A,
+++			      (tmp & ~0x6) | (lna1 << 1));
+++
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C1_INITGAIN_B);
+++		v0 = min_t(s16, (tmp >> 8) + 2, 15);
+++		b43_phy_write(dev, B43_NPHY_REV3_C1_INITGAIN_B,
+++			      (tmp & 0xff) | (v0 << 8));
+++
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C2_INITGAIN_B);
+++		v1 = min_t(s16, (tmp >> 8) + 2, 15);
+++		b43_phy_write(dev, B43_NPHY_REV3_C2_INITGAIN_B,
+++			      (tmp & 0xff) | (v1 << 8));
+++
+++		rfseq[0] = b43_ntab_read(dev, B43_NTAB16(7, 0x106));
+++		rfseq[1] = b43_ntab_read(dev, B43_NTAB16(7, 0x107));
+++		rfseq[0] = (rfseq[0] & 0x0ffc) | lna0 | (v0 << 12);
+++		rfseq[1] = (rfseq[1] & 0x0ffc) | lna1 | (v1 << 12);
+++		b43_ntab_write_bulk(dev, B43_NTAB16(7, 0x106), 2, rfseq);
+++
+++		b43_phy_write(dev, B43_NPHY_REV3_C1_CLIP_HIGAIN_A, 0x002c);
+++		b43_phy_write(dev, B43_NPHY_REV3_C2_CLIP_HIGAIN_A, 0x002c);
+++		b43_phy_maskset(dev, B43_NPHY_REV3_C1_CLIP_HIGAIN_B,
+++				0x000f, 0x0220);
+++		b43_phy_maskset(dev, B43_NPHY_REV3_C2_CLIP_HIGAIN_B,
+++				0x000f, 0x0220);
+++	}
+++
+++	b43_phy_write(dev, B43_PHY_N(0x228), ed_crs_hi);
+++	b43_phy_write(dev, B43_PHY_N(0x229), ed_crs_hi);
+++	b43_phy_write(dev, B43_PHY_N(0x22a), ed_crs_lo);
+++	b43_phy_write(dev, B43_PHY_N(0x22b), ed_crs_lo);
+++	b43_phy_write(dev, B43_PHY_N(0x22c), ed_crs_hi);
+++	b43_phy_write(dev, B43_PHY_N(0x22d), ed_crs_hi);
+++	b43_phy_write(dev, B43_PHY_N(0x22e), ed_crs_lo);
+++	b43_phy_write(dev, B43_PHY_N(0x22f), ed_crs_lo);
+++
+++	if (sprom->boardflags_lo & B43_BFL_EXTLNA) {
+++		u8 tr_gain[2] = { 9 + 3 * elna2g, 9 + 3 * elna2g };
+++
+++		/* wlc_phy_backoff_initgain_elna */
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C1_INITGAIN_B);
+++		v0 = max_t(s16, (tmp >> 8) - (elna2g + 3), 0);
+++		b43_phy_write(dev, B43_NPHY_REV3_C1_INITGAIN_B,
+++			      (tmp & 0xff) | (v0 << 8));
+++
+++		tmp = b43_phy_read(dev, B43_NPHY_REV3_C2_INITGAIN_B);
+++		v1 = max_t(s16, (tmp >> 8) - (elna2g + 3), 0);
+++		b43_phy_write(dev, B43_NPHY_REV3_C2_INITGAIN_B,
+++			      (tmp & 0xff) | (v1 << 8));
+++
+++		rfseq[0] = b43_ntab_read(dev, B43_NTAB16(7, 0x106));
+++		rfseq[1] = b43_ntab_read(dev, B43_NTAB16(7, 0x107));
+++		rfseq[0] = (rfseq[0] & 0x0fff) | (v0 << 12);
+++		rfseq[1] = (rfseq[1] & 0x0fff) | (v1 << 12);
+++		b43_ntab_write_bulk(dev, B43_NTAB16(7, 0x106), 2, rfseq);
+++
+++		/* wlc_phy_elna_gainctrl_workaround */
+++		b43_ntab_write_bulk(dev, B43_NTAB8(0, 0x00), 2, tr_gain);
+++		b43_ntab_write_bulk(dev, B43_NTAB8(1, 0x00), 2, tr_gain);
+++	}
++ }
++ 
++ static void b43_nphy_gain_ctl_workarounds_rev3(struct b43_wldev *dev)
++@@ -2915,6 +3036,19 @@ static void b43_nphy_workarounds_rev7plu
++ 			}
++ 
++ 			rccal_ovrd = true;
+++		} else if (phy->radio_rev == 12) {
+++			for (core = 0; core < 2; core++) {
+++				lpf_ofdm_20mhz[core] = 1;
+++				lpf_ofdm_40mhz[core] = 3;
+++				scap_val_11b[core] = scap_val;
+++				bcap_val_11b[core] = bcap_val;
+++				scap_val_11n_20[core] = scap_val + 8;
+++				scap_val_11n_40[core] = scap_val + 8;
+++				bcap_val_11n_20[core] = bcap_val + 8;
+++				bcap_val_11n_40[core] = bcap_val + 8;
+++			}
+++
+++			rccal_ovrd = true;
++ 		}
++ 	}
++ 	if (rccal_ovrd) {
++@@ -3074,7 +3208,10 @@ static void b43_nphy_workarounds_rev7plu
++ 			}
++ 		}
++ 	} else {
++-		if (phy->radio_rev != 5) {
+++		if (phy->radio_rev == 12) {
+++			b43_radio_write(dev, R2057_IPA2G_CASCONV_CORE0, 0x0f);
+++			b43_radio_write(dev, R2057_IPA2G_CASCONV_CORE1, 0x0f);
+++		} else if (phy->radio_rev != 5) {
++ 			for (core = 0; core < 2; core++) {
++ 				if (core == 0) {
++ 					b43_radio_write(dev, 0x5c, 0x61);
++@@ -3138,18 +3275,38 @@ static void b43_nphy_workarounds_rev7plu
++ 	noise_tbl[1] = b43_is_40mhz(dev) ? 0x14D : 0x18D;
++ 	b43_ntab_write_bulk(dev, B43_NTAB32(16, 0x7E), 2, noise_tbl);
++ 
+++	if (dev->dev->chip_id == BCMA_CHIP_ID_BCM6362 &&
+++	    phy->rev == 8 && phy->radio_rev == 12) {
+++		b43_phy_mask(dev, B43_PHY_N(0x1d9), ~0x0020);
+++		b43_phy_mask(dev, B43_PHY_N(0x1dd), ~0x0020);
+++		b43_phy_maskset(dev, B43_PHY_N(0x1d7), ~0x00ff, 0x0055);
+++		b43_phy_maskset(dev, B43_PHY_N(0x1db), ~0x00ff, 0x0055);
+++	}
+++
++ 	b43_nphy_gain_ctl_workarounds(dev);
++ 
++-	/* TODO
++-	b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x08), 4,
++-			    aux_adc_vmid_rev7_core0);
++-	b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x18), 4,
++-			    aux_adc_vmid_rev7_core1);
++-	b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x0C), 4,
++-			    aux_adc_gain_rev7);
++-	b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x1C), 4,
++-			    aux_adc_gain_rev7);
++-	*/
+++	if (dev->dev->chip_id == BCMA_CHIP_ID_BCM6362 &&
+++	    phy->rev == 8 && phy->radio_rev == 12) {
+++		static const u16 aux_adc_vmid_c0[4] = { 0x8e, 0x96, 0x96, 0x80 };
+++		static const u16 aux_adc_vmid_c1[4] = { 0x8f, 0x9f, 0x9f, 0x80 };
+++		static const u16 aux_adc_gain[4] = { 0x2, 0x2, 0x2, 0x3 };
+++
+++		b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x08), 4, aux_adc_vmid_c0);
+++		b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x18), 4, aux_adc_vmid_c1);
+++		b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x0c), 4, aux_adc_gain);
+++		b43_ntab_write_bulk(dev, B43_NTAB16(8, 0x1c), 4, aux_adc_gain);
+++
+++		b43_phy_maskset(dev, B43_NPHY_AFECTL_C1, ~0x00cc, 0x004c);
+++		b43_phy_maskset(dev, B43_NPHY_AFECTL_C2, ~0x00cc, 0x004c);
+++
+++		tx2rx_delays[0] = 0x46;
+++		b43_nphy_set_rf_sequence(dev, 1, tx2rx_events, tx2rx_delays,
+++					 ARRAY_SIZE(tx2rx_events));
+++
+++		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF5,
+++				b43_shm_read16(dev, B43_SHM_SHARED,
+++					       B43_SHM_SH_HOSTF5) | 0x1100);
+++	}
++ }
++ 
++ static void b43_nphy_workarounds_rev3plus(struct b43_wldev *dev)
++@@ -3680,7 +3837,12 @@ static void b43_nphy_tx_power_ctrl(struc
++ 			if (val)
++ 				val |= B43_NPHY_TXPCTL_CMD_PCTLEN;
++ 		}
++-		b43_phy_maskset(dev, B43_NPHY_TXPCTL_CMD, ~(bmask), val);
+++		if (phy->rev >= 7)
+++			b43_phy_mask(dev, B43_NPHY_TXPCTL_CMD,
+++				     ~(B43_NPHY_TXPCTL_CMD_HWPCTLEN |
+++				       B43_NPHY_TXPCTL_CMD_PCTLEN) & 0xFFFF);
+++		else
+++			b43_phy_maskset(dev, B43_NPHY_TXPCTL_CMD, ~(bmask), val);
++ 
++ 		if (band == NL80211_BAND_5GHZ) {
++ 			if (phy->rev >= 19) {
++@@ -3718,9 +3880,8 @@ static void b43_nphy_tx_power_ctrl(struc
++ 			}
++ 		}
++ 
++-		if (phy->rev >= 7) {
++-			/* TODO */
++-		}
+++		if (phy->rev >= 7)
+++			b43_phy_maskset(dev, B43_NPHY_TXPCTL_CMD, ~(bmask), val);
++ 
++ 		if (dev->phy.rev >= 3) {
++ 			b43_phy_mask(dev, B43_NPHY_AFECTL_OVER1, ~0x100);
++@@ -6005,6 +6166,7 @@ static int b43_phy_initn(struct b43_wlde
++ 	bool do_cal = false;
++ 
++ 	if ((dev->phy.rev >= 3) &&
+++	   (dev->dev->chip_id != BCMA_CHIP_ID_BCM6362) &&
++ 	   (sprom->boardflags_lo & B43_BFL_EXTLNA) &&
++ 	   (b43_current_band(dev->wl) == NL80211_BAND_2GHZ)) {
++ 		switch (dev->dev->bus_type) {
+-- 
+2.47.3
