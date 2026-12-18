@@ -4,8 +4,11 @@
 Máy thật báo radio 0x2057 rev 12, PA ngoài (FEM2G extpa_gain 3 trong SPROM gốc).
 Hai driver chạy trên cùng mô hình thanh ghi; so lệnh ghi radio từng bước.
 """
+from unicorn import UC_HOOK_MEM_WRITE
+
 from .checks_hw import Types  # noqa: F401  (ctx.b43types là Types)
 from .framework import Row, check, mutant
+from .kmod import Elf, Machine
 from .wifi import B43, CHIP, StockWl, board
 
 REV = 12
@@ -209,3 +212,213 @@ def t5_macfreq(x):
 @mutant(t5_macfreq, "thiếu nhánh chip_id 0x6362")
 def _(x):
     x.chip_id = 0x4321
+
+
+@check("T5", "T5.11", "b43 không ghi BCMA_CC_CHIPCTL (0x654) trên BCM6362, giống wl gốc",
+       "wl.ko gốc", ["b43", "b43types", "types"])
+def t5_no_chipctl(x):
+    b = board(x.stock)
+    w = StockWl(x.stock, REV)
+    w.m.w32(w.sh + 40, getattr(x, "stock_chip", CHIP))   # SH_CHIP
+    w.m.w32(w.sh + 12, w.m.alloc(64))                    # sh->sih
+    wl_cc = []
+    w.m.stub("si_pmu_chipcontrol", lambda mm: wl_cc.append(("pmu_cc", *mm.args(4)[1:])) or 0)
+    w.m.stub("si_corereg", lambda mm: wl_cc.append(("corereg", *mm.args(5)[1:])) or 0)
+    w.m.stub("si_pmu_regcontrol", lambda mm: 0)
+    w.m.stub("si_pmu_gband_spurwar", lambda mm: 0)
+    w.call("wlc_phy_init_nphy")
+
+    sp = {"boardflags_lo": b["boardflags"] & 0xFFFF,
+          "elna2g": b["elna2g"], "elna5g": b["elna5g"]}
+    dev = b43(x, sprom_vals=sp, chip_id=getattr(x, "chip_id", CHIP))
+    o, ko = x.b43types.offs, x.types.offs
+    # Gắn B43_BUS_BCMA (1) + bcma_device/bcma_bus/bcma_host_ops để ghi nhận mọi ghi CC_CHIPCTL
+    bdev = dev.m.alloc(ko("sz", "bcma_device")[0])
+    bbus = dev.m.alloc(ko("sz", "bcma_bus")[0])
+    bops = dev.m.alloc(ko("sz", "bcma_host_ops")[0])
+    for a, n in ((bdev, ko("sz", "bcma_device")[0]),
+                 (bbus, ko("sz", "bcma_bus")[0]),
+                 (bops, ko("sz", "bcma_host_ops")[0])):
+        dev.m.w(a, bytes(n))
+    dev.m.w32(bdev + ko("bcma_device", "bus")[0], bbus)
+    dev.m.w32(bbus + ko("bcma_bus", "ops")[0], bops)
+    cc_off = ko("bcma_bus", "drv_cc")[0]
+    dev.m.w32(bbus + cc_off + ko("bcma_drv_cc", "core")[0], bdev)
+    b43_cc = []
+
+    def cc_r32(mm):
+        return 0
+
+    def cc_w32(mm):
+        _, off, val = mm.args(3)
+        b43_cc.append((off & 0xFFFF, val & 0xFFFFFFFF))
+        return 0
+    dev.m.w32(bops + ko("bcma_host_ops", "read32")[0], dev.m._stubaddr("cc_r32"))
+    dev.m.w32(bops + ko("bcma_host_ops", "write32")[0], dev.m._stubaddr("cc_w32"))
+    dev.m.ext["cc_r32"][1], dev.m.ext["cc_w32"][1] = cc_r32, cc_w32
+    bt_o, bd_o = o("b43_bus_dev", "bus_type", "bdev")
+    dev.m.w32(dev.bus + bt_o, 1)                         # B43_BUS_BCMA
+    dev.m.w32(dev.bus + bd_o, bdev)
+    d_phy = o("b43_wldev", "phy")[0]
+    p_chandef = o("b43_phy", "chandef")[0]
+    hc = o("ieee80211_hw", "chan")[0]
+    dev.m.w32(dev.dev + d_phy + p_chandef, dev.hw + hc)
+    dev.m.w32(dev.chan + dev.c_band, 0)
+    dev.m.w32(dev.chan + dev.c_freq, 2412)
+    dev.m.w(dev.chan + dev.c_hw, (1).to_bytes(2, "big"))
+    for fn in ("msleep", "b43_mac_phy_clock_set", "b43_phy_force_clock",
+               "b43_mac_switch_freq", "bcma_pmu_spuravoid_pllupdate",
+               "b43_hf_read", "b43_hf_write", "b43_ppr_get_max",
+               "__b43err", "__b43warn", "__b43dbg", "__b43info", "_printk"):
+        dev.m.stub(fn, lambda mm: 0)
+    dev.m.stub("__kmalloc_noprof", lambda mm: mm.alloc(mm.args(1)[0]))
+    dev.call("b43_nphy_op_prepare_structs")
+    dev.call("b43_nphy_op_init")
+    b43_chipctl = [(hex(a), hex(v)) for a, v in b43_cc if a == 0x0654]
+    return Row("wl.ko: wlc_phy_init_nphy (si_pmu_chipcontrol/si_corereg) trên 0x6362",
+               f"{len(wl_cc)} lần ghi CHIPCTL: {wl_cc}",
+               f"{len(b43_chipctl)} lần ghi BCMA_CC_CHIPCTL (0x654): {b43_chipctl}",
+               len(wl_cc) == 0 and len(b43_chipctl) == 0)
+
+
+@mutant(t5_no_chipctl, "bỏ điều kiện chip_id != 0x6362 (chạy như 0x43224)")
+def _(x):
+    x.chip_id = 0x43224
+
+
+@mutant(t5_no_chipctl, "wl gốc trên chip 0x5357 (có ghi CHIPCTL)")
+def _(x):
+    x.stock_chip = 0x5357
+
+
+@check("T5", "T5.12", "bcma_pmu_spuravoid_pllupdate (6362B0) ghi PLL giống si_pmu_spuravoid gốc",
+       "wl.ko gốc", ["bcma", "types"])
+def t5_pmu_spuravoid(x):
+    # Chạy si_pmu_spuravoid(sih, osh, mode) của wl.ko gốc trên mô hình thanh ghi PMU/PLL
+    w = StockWl(x.stock, REV)
+    sih, osh, cc = w.m.alloc(128), w.m.alloc(16), w.m.alloc(0x1000)
+    for a, n in ((sih, 128), (osh, 16), (cc, 0x1000)):
+        w.m.w(a, bytes(n))
+    w.m.w32(sih + 60, CHIP)
+    w.m.w32(sih + 64, 1)                                 # 6362B0 (rev 1)
+    w.m.stub("si_switch_core", lambda mm: cc)
+    w.m.stub("si_restore_core", lambda mm: 0)
+    w_pll, w_cur, w_ops = {}, [0], []
+
+    def wl_wr(u, access, addr, size, val, _):
+        off = addr - (cc & 0x1FFFFFFF)
+        if off == 0x660:
+            w_cur[0] = val & 0xFFFFFFFF
+            w.m.w32(cc + 0x664, w_pll.get(w_cur[0], 0))
+        elif off == 0x664:
+            w_pll[w_cur[0]] = val & 0xFFFFFFFF
+            w_ops.append(("PLL", w_cur[0], val & 0xFFFFFFFF))
+        elif off == 0x600:
+            w_ops.append(("PMUCTL", val & 0xFFFFFFFF))
+    w.m.u.hook_add(UC_HOOK_MEM_WRITE, wl_wr, begin=cc & 0x1FFFFFFF, end=(cc & 0x1FFFFFFF) + 0x700)
+
+    want = {}
+    for mode in (0, 1, 2):
+        w_pll.clear()
+        w_pll.update({0: 0x11100010, 2: 0x03000A08})
+        w.m.w32(cc + 0x600, 0x00000010)
+        w.m.w32(cc + 0x664, 0)
+        w_ops.clear()
+        w.m.call("si_pmu_spuravoid", sih, osh, mode, limit=2_000_000)
+        want[mode] = list(w_ops)
+
+    # Chạy bcma_pmu_spuravoid_pllupdate(cc, mode) trong bcma.ko của bản build
+    m = Machine(Elf(x.bcma))
+    ko = x.types.offs
+    bdev = m.alloc(ko("sz", "bcma_device")[0])
+    bbus = m.alloc(ko("sz", "bcma_bus")[0])
+    bops = m.alloc(ko("sz", "bcma_host_ops")[0])
+    for a, n in ((bdev, ko("sz", "bcma_device")[0]),
+                 (bbus, ko("sz", "bcma_bus")[0]),
+                 (bops, ko("sz", "bcma_host_ops")[0])):
+        m.w(a, bytes(n))
+    m.w32(bdev + ko("bcma_device", "bus")[0], bbus)
+    m.w32(bbus + ko("bcma_bus", "ops")[0], bops)
+    m.w(bbus + ko("bcma_bus", "chip_id")[0], getattr(x, "chip_id", CHIP).to_bytes(2, "big"))
+    m.w(bbus + ko("bcma_bus", "chip_rev")[0], bytes([getattr(x, "chip_rev", 1)]))
+    cc_ptr = bbus + ko("bcma_bus", "drv_cc")[0]
+    m.w32(cc_ptr + ko("bcma_drv_cc", "core")[0], bdev)
+    m.w32(cc_ptr + ko("bcma_drv_cc", "pmu_core")[0], bdev)
+    b_pll, b_cur, b_pmuctl, b_ops = {}, [0], [0], []
+
+    def br32(mm):
+        off = mm.args(2)[1] & 0xFFFF
+        if off == 0x664:
+            return b_pll.get(b_cur[0], 0)
+        if off == 0x600:
+            return b_pmuctl[0]
+        return 0
+
+    def bw32(mm):
+        _, off, val = mm.args(3)
+        off, val = off & 0xFFFF, val & 0xFFFFFFFF
+        if off == 0x660:
+            b_cur[0] = val
+        elif off == 0x664:
+            b_pll[b_cur[0]] = val
+            b_ops.append(("PLL", b_cur[0], val))
+        elif off == 0x600:
+            b_pmuctl[0] = val
+            b_ops.append(("PMUCTL", val))
+        return 0
+    m.w32(bops + ko("bcma_host_ops", "read32")[0], m._stubaddr("br32"))
+    m.w32(bops + ko("bcma_host_ops", "write32")[0], m._stubaddr("bw32"))
+    m.ext["br32"][1], m.ext["bw32"][1] = br32, bw32
+    m.stub("_printk", lambda mm: 0)
+
+    got = {}
+    for mode in (0, 1, 2):
+        b_pll.clear()
+        b_pll.update({0: 0x11100010, 2: 0x03000A08})
+        b_pmuctl[0] = 0x00000010
+        b_ops.clear()
+        m.call("bcma_pmu_spuravoid_pllupdate", cc_ptr, mode, limit=2_000_000)
+        got[mode] = list(b_ops)
+    return Row("wl.ko: si_pmu_spuravoid(6362B0, spurmode=0/1/2)",
+               {k: [(e[0], hex(e[-1])) for e in v] for k, v in want.items()},
+               {k: [(e[0], hex(e[-1])) for e in v] for k, v in got.items()},
+               got == want and all(len(v) == 3 for v in want.values()))
+
+
+@mutant(t5_pmu_spuravoid, "thiếu nhánh chip_id 0x6362")
+def _(x):
+    x.chip_id = 0x4321
+
+
+@mutant(t5_pmu_spuravoid, "chip rev 0 (6362A0 không dùng nhánh 6362B0)")
+def _(x):
+    x.chip_rev = 0
+
+
+@check("T5", "T5.13", "b43 bật TXPCTL_CMD cho PHY rev ≥ 7 đúng thứ tự như wl gốc",
+       "wl.ko gốc", ["b43", "b43types"])
+def t5_txpwr_order(x):
+    # Cả hai bên bắt đầu với TXPCTL_CMD đã bật (0xe019) và có tx_pwr_idx đã lưu (0x2a, 0x3b)
+    w = StockWl(x.stock, REV)
+    pi_nphy = w.m.r32(w.pi + 168)
+    w.m.w(pi_nphy + 499, bytes([0x2A, 0x3B]))            # tx_pwr_idx[0..1]
+    w.phy[0x1E7], w.phy[0x222] = 0xE019, 0x0019
+    _, wlog = w.call("wlc_phy_txpwrctrl_enable_nphy", 1)
+    want = [(hex(e[1]), hex(e[2])) for e in wlog if e[0] == "P" and e[1] in (0x1E7, 0x222)]
+
+    dev = b43(x)
+    o = x.b43types.offs
+    d_phy = o("b43_wldev", "phy")[0]
+    p_rev = o("b43_phy", "rev")[0]
+    dev.m.w(dev.dev + d_phy + p_rev, bytes([getattr(x, "phy_rev", 8)]))
+    dev.m.w(dev.phyn + o("b43_phy_n", "tx_pwr_idx")[0], bytes([0x2A, 0x3B]))
+    dev.phy[0x1E7], dev.phy[0x222] = 0xE019, 0x0019
+    _, blog = dev.call("b43_nphy_tx_power_ctrl", 1)
+    got = [(hex(e[1]), hex(e[2])) for e in blog if e[0] == "P" and e[1] in (0x1E7, 0x222)]
+    return Row("wl.ko: wlc_phy_txpwrctrl_enable_nphy(1) trên PHY rev 8 (tắt 0xc000 → ghi idx → bật 0xe000)",
+               want, got, got == want and len(want) == 4)
+
+
+@mutant(t5_txpwr_order, "dùng thứ tự cũ của PHY rev < 7 (bật 0xe000 trước khi ghi tx_pwr_idx)")
+def _(x):
+    x.phy_rev = 6

@@ -7,7 +7,7 @@ Sinh tự động bởi `tools/proof.py` ngày 19/12/2026. Không sửa tay.
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
 - vmlinux: `0d160208ddd8e539961567a5136f9f567a5c06b22f5c373befcef32db2d42e1b`
 
-Kết quả: 38 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -49,3 +49,6 @@ Kết quả: 38 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T5 | T5.8 | b43 chọn bảng gain phát PA ngoài 2,4 GHz giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_get_epa_gaintbl_nphy → nphy_tpc_txgain_epa_2057rev7 | 128 từ, đầu 1049003e1049003b | 128 từ, đầu 1049003e1049003b | ✔ một mức gain sai<br>✔ radio rev khác (không có bảng) |
 | T5 | T5.9 | b43 lập trình workarounds, RX gainctrl (eLNA), AUX ADC và HOSTF5 giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_workarounds_nphy + gainctrl + backoff_initgain_elna + elna_gainctrl | 4 radio, 48 PHY, 152 mục bảng, HOSTF5=0x1100 | 4 radio, 48 PHY, 152 mục bảng, HOSTF5=0x1100 | ✔ thiếu elna2g trong SPROM (elna2g = 0)<br>✔ thiếu cờ BFL_EXTLNA trong SPROM<br>✔ dùng nhánh radio rev 8 |
 | T5 | T5.10 | b43 đặt TSF_CLK_FRAC cho BCM6362 (spurmode 0/1/2) giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_bmac_switch_macfreq(0/1/2) → TSF_CLK_FRAC_LOW/HIGH (0x62e/0x630) | {0: ('0x8889', '0x8'), 1: ('0x5341', '0x8'), 2: ('0x2082', '0x8')} | {0: ('0x8889', '0x8'), 1: ('0x5341', '0x8'), 2: ('0x2082', '0x8')} | ✔ thiếu nhánh chip_id 0x6362 |
+| T5 | T5.11 | b43 không ghi BCMA_CC_CHIPCTL (0x654) trên BCM6362, giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_init_nphy (si_pmu_chipcontrol/si_corereg) trên 0x6362 | 0 lần ghi CHIPCTL: [] | 0 lần ghi BCMA_CC_CHIPCTL (0x654): [] | ✔ bỏ điều kiện chip_id != 0x6362 (chạy như 0x43224)<br>✔ wl gốc trên chip 0x5357 (có ghi CHIPCTL) |
+| T5 | T5.12 | bcma_pmu_spuravoid_pllupdate (6362B0) ghi PLL giống si_pmu_spuravoid gốc (wl.ko gốc) | **PASS** | wl.ko: si_pmu_spuravoid(6362B0, spurmode=0/1/2) | {0: [('PLL', '0x11100010'), ('PLL', '0x3000a08'), ('PMUCTL', '0x410')], 1: [('PLL', '0x11… | {0: [('PLL', '0x11100010'), ('PLL', '0x3000a08'), ('PMUCTL', '0x410')], 1: [('PLL', '0x11… | ✔ thiếu nhánh chip_id 0x6362<br>✔ chip rev 0 (6362A0 không dùng nhánh 6362B0) |
+| T5 | T5.13 | b43 bật TXPCTL_CMD cho PHY rev ≥ 7 đúng thứ tự như wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_txpwrctrl_enable_nphy(1) trên PHY rev 8 (tắt 0xc000 → ghi idx → bật 0xe000) | [('0x1e7', '0x2019'), ('0x1e7', '0x202a'), ('0x222', '0x3b'), ('0x1e7', '0xe02a')] | [('0x1e7', '0x2019'), ('0x1e7', '0x202a'), ('0x222', '0x3b'), ('0x1e7', '0xe02a')] | ✔ dùng thứ tự cũ của PHY rev < 7 (bật 0xe000 trước khi ghi tx_pwr_idx) |

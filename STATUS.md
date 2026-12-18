@@ -1,9 +1,17 @@
 # Project status
 
-**Cập nhật 14/12/2026.** Đã có file nạp và sysupgrade build từ `tools/build-firmware.sh`; kết quả test ở
-`reports/EVIDENCE.md`. Chưa thử trên máy thật (T6, T7 trong `goal.md`). DSL không nằm trong phạm vi.
-Bảng dưới là trạng thái nghiên cứu cũ, giữ để tra cứu; các dòng về switch (HS-SPI, BCM53125),
-NAND, file nạp và đường cứu máy đã được `goal.md` và `docs/BOOTLOADER.md` thay thế.
+**Cập nhật 19/12/2026.** Bản `v2.0.0-beta4` build lặp lại từ `tools/build-firmware.sh` đạt **41/41 PASS**
+ở bộ kiểm chứng offline T0–T5 (`reports/EVIDENCE.md`, hai lần build sạch trùng SHA-256). Trên máy thật
+SBG3300-N000 (`reports/T6-HARDWARE.md`), chủ máy đã nạp `sbg3300-openwrt-recovery.bin` qua trang CFE và xác nhận:
+boot từ NAND đúng phân vùng `firmware`/`kernel`/`ubi`, SSH qua LAN, `lan1` có link, và Wi-Fi 2,4 GHz chạy
+(`b43` + bảng radio 2057 rev 12 và microcode rev 22 trích từ firmware gốc). Các hạng mục T6/T7 còn lại
+(WAN, LAN 2–4, thứ tự cổng in trên vỏ, Wi-Fi WPA2/RSSI, LED, nút Reset/WPS, USB, tải 24 giờ, 20 lần bật nguồn,
+10 lần `sysupgrade`, quay về firmware gốc) đang chờ chủ máy kiểm thử theo `docs/VIEC-CON-LAI.md`. DSL không nằm
+trong phạm vi.
+
+Bảng dưới là trạng thái nghiên cứu lịch sử của giai đoạn nhánh cũ, giữ để tra cứu; các dòng hiện hành về
+switch (HS-SPI, BCM53125), NAND, Wi-Fi, file nạp, kết quả máy thật và đường cứu máy xem ở `goal.md`,
+`reports/EVIDENCE.md`, `reports/T6-HARDWARE.md`, `docs/BOOTLOADER.md` và `docs/VIEC-CON-LAI.md`.
 
 Evidence vocabulary is defined in [docs/EVIDENCE-POLICY.md](docs/EVIDENCE-POLICY.md).
 `PASS` applies only to the stated layer. In particular, a successful build is
@@ -40,8 +48,8 @@ not runtime evidence.
 | DSL sync / XTM netdev / OpenWrt PPPoE | NOT-TESTED | Compile work is not line synchronization or data-path evidence | No | Yes |
 | FAP/HNAT | DEFERRED | Vendor FAP/BPM/ingress-QoS observed in stock; portability unknown | No | No for initial software-routing bring-up |
 | Recovery route | UNPROVEN | No exact non-console route proven for this model/revision | No | Yes |
-| Runtime boot / LAN / DSA / Wi-Fi / DSL / PPP | NOT-TESTED | No OpenWrt runtime tests have occurred | No | Yes |
-| Flash | PROHIBITED | User explicitly requires offline safety gates and no flash in this task | No | Explicit future authorization plus all gates |
+| Runtime boot / LAN / DSA / Wi-Fi / DSL / PPP | PARTIAL (T6 IN PROGRESS) | On `v2.0.0-beta4`, real SBG3300-N000 booted from NAND, SSH/LAN (`lan1` link) and 2.4 GHz Wi-Fi verified (`reports/T6-HARDWARE.md`); WAN, LAN 2–4, WPA2/RSSI, USB/LED/buttons, soak/reboot/sysupgrade still pending (`docs/VIEC-CON-LAI.md`); DSL out of scope | Partial (boot, NAND, SSH/`lan1`, 2.4 GHz Wi-Fi) | Yes, for remaining T6/T7 |
+| Flash | OWNER-CONTROLLED | Owner flashed `sbg3300-openwrt-recovery.bin` via CFE recovery page (`docs/HUONG-DAN-NAP.md`); agents never flash the device; T0–T5 safety gates (41/41 PASS) required before any release | Yes, by owner | Owner only |
 
 ## Exact image/build facts
 

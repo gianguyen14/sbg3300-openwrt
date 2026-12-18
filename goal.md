@@ -5,10 +5,10 @@ Build được một firmware OpenWrt hoàn chỉnh, cài bền vào NAND, và v
 
 Vì sao phải có luật này: `tools/check-sbg3300-integrated-dtb.py` trong repo viết cứng `switch@1e` dưới MDIO. Nó báo PASS trong khi firmware gốc dùng HS-SPI.
 
-## Tình trạng ngày 14/12/2026
+## Tình trạng ngày 19/12/2026
 
-- T0–T5: 33/33 PASS trên file phát hành, xem `reports/EVIDENCE.md`. Hai lần build sạch cho file giống hệt.
-- T6 (chạy trên máy) và T7 (dùng thật): **chưa làm**, cần chủ máy nạp thử.
+- T0–T5: **41/41 PASS** trên `v2.0.0-beta4` (gồm cả `T5.11`–`T5.13`), xem `reports/EVIDENCE.md`. Hai lần build sạch `beta4` cho SHA-256 giống hệt (`sbg3300-openwrt-recovery.bin`: `3002c30f21d386772985c054af23705b2bcabd583a8bbc88d1e7797db5fe1984`, `sbg3300-openwrt-sysupgrade.bin`: `e67426aafeacbe3f6f4eb759ed3a21e56e5c140a56240915faab2eeeda83deb1`).
+- T6 (máy thật): đã xác nhận boot từ NAND, SSH qua LAN, `lan1` có link, và Wi-Fi 2,4 GHz chạy trên `v2.0.0-beta4` (xem `reports/T6-HARDWARE.md`). Các mục T6/T7 còn lại (WAN, LAN 2–4, thứ tự cổng, WPA2/RSSI, LED/nút/USB, tải 24 giờ, 20 lần bật nguồn, 10 lần `sysupgrade`, cứu máy về bản gốc) xem `docs/VIEC-CON-LAI.md`; thu log bằng `tools/collect-t6-log.sh`.
 
 ## 1. Thế nào là "hoàn chỉnh"
 
