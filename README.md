@@ -3,16 +3,15 @@
 Bản port OpenWrt (Linux 6.18) cho Zyxel SBG3300-N000, board `963168MXH_17A`,
 chip Broadcom BCM63168D0.
 
-> ⚠️ **Mới thử trên một máy thật**: boot và SSH qua LAN được. Wi-Fi có bản vá mới cho radio
-> của máy nhưng chưa thử trên máy thật; các cổng còn đang kiểm tra. Giữ sẵn firmware gốc của
-> Zyxel để cứu máy.
+> ⚠️ **Mới thử trên một máy thật**: boot, SSH qua LAN và Wi-Fi (từ beta4) chạy được. WAN và
+> LAN 2–4 chưa thử. Giữ sẵn firmware gốc của Zyxel để cứu máy.
 
 ## Phần nào có, phần nào không
 
 | Phần | Trạng thái |
 |---|---|
-| LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | đã port, chưa thử trên máy |
-| Wi-Fi 2,4 GHz | beta3: AP bật nhưng điện thoại không thấy. beta4 thêm khởi tạo theo wl gốc, **chưa thử trên máy**; chỉ 802.11g (`reports/T6-HARDWARE.md`) |
+| LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | `lan1` có link trên máy thật; LAN 2–4 và WAN chưa thử |
+| Wi-Fi 2,4 GHz | **chạy trên máy thật từ beta4**; chỉ 802.11g (tối đa 54 Mbit/s), chưa đo tốc độ và độ ổn định (`reports/T6-HARDWARE.md`) |
 | Boot qua trang trắng, NAND | chạy trên máy thật |
 | sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
 | DSL (cổng cáp đồng) | không hỗ trợ |

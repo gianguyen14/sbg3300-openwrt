@@ -1,7 +1,7 @@
 # Hướng dẫn nạp OpenWrt cho SBG3300-N000
 
-Bản này đã boot trên một máy thật. Wi-Fi có bản vá mới nhưng chưa thử trên máy; các cổng còn
-đang kiểm tra.
+Bản này đã chạy trên một máy thật: boot, SSH qua LAN và Wi-Fi (từ beta4). WAN và LAN 2–4
+còn đang kiểm tra.
 
 ## Chọn file
 
@@ -42,8 +42,8 @@ Xóa địa chỉ MAC trước khi đăng công khai.
 
 - DSL (cáp đồng) không được hỗ trợ.
 - Tên `lan1`–`lan4` có thể ngược thứ tự so với chữ in trên vỏ; màu LED là suy đoán.
-- Wi-Fi: từ beta3, `b43` có bản vá cho radio 2057 rev 12 và firmware lõi rev 22 lấy từ
-  firmware gốc; chưa thử trên máy thật.
-  Wi-Fi tắt sẵn. Bật: `[ -s /etc/config/wireless ] || wifi config`, rồi
+- Wi-Fi 2,4 GHz chạy từ beta4 (beta1–beta3 không chạy), chỉ 802.11g, tối đa 54 Mbit/s.
+  Wi-Fi tắt sẵn và chưa có mật khẩu. Bật kèm mật khẩu WPA2:
+  `[ -s /etc/config/wireless ] || wifi config`, rồi
+  `uci set wireless.default_radio0.encryption=psk2; uci set wireless.default_radio0.key='matkhau';`
   `uci set wireless.radio0.disabled=0; uci commit wireless; wifi`.
-  Beta1 và beta2 không chạy Wi-Fi.
