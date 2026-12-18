@@ -25,8 +25,10 @@ if ! cmp -s "$ROOT/configs/sbg3300_feeds.conf" feeds.conf; then
 fi
 ./scripts/feeds install -a >/dev/null
 # bảng radio 2057 rev 12 cho b43 là dữ liệu của Broadcom trong wl.ko gốc:
-# sinh từ firmware gốc của người dùng, không lưu trong Git (bản vá 0004 dùng nó)
-python3 -I "$ROOT/tools/b43_stock_tables.py" package/kernel/mac80211/patches/brcm/879-b43-sbg3300-stock-tables.patch
+# sinh từ firmware gốc của người dùng, không lưu trong Git (bản vá 0004 dùng nó).
+# firmware b43 cho lõi rev 22 cũng lấy từ wl.ko gốc; thư mục files/ chép đè lên rootfs
+rm -rf files/lib/firmware/b43
+python3 -I "$ROOT/tools/b43_stock_tables.py" package/kernel/mac80211/patches/brcm/879-b43-sbg3300-stock-tables.patch files/lib/firmware/b43
 
 cp "$ROOT/configs/sbg3300_stockproven.config" .config
 [ "$(id -u)" != 0 ] || export FORCE_UNSAFE_CONFIGURE=1
@@ -34,7 +36,6 @@ make defconfig
 for p in kmod-b43 broadcom-6362-sprom kmod-leds-bcm6328 luci wpad-basic-mbedtls nand-utils; do
 	grep -qx "CONFIG_PACKAGE_$p=y" .config || { echo "thiếu gói $p" >&2; exit 1; }
 done
-grep -q '^CONFIG_B43_FW_SQUASH_COREREVS=".*\b22\b' .config || { echo "firmware b43 thiếu lõi rev 22" >&2; exit 1; }
 make -j"$JOBS" download
 make -j"$JOBS" tools/install toolchain/install
 # gói bcm63xx-cfe ghi lại cả thư mục staging, nên chép cferam.000 sau khi nó cài xong

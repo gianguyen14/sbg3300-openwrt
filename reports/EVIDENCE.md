@@ -3,7 +3,7 @@
 Sinh tự động bởi `tools/proof.py` ngày 18/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `82c874fc297929fce3c69f5183521d706dc31b4add28d79e6818666f2c8e397b`
+- file nạp: `359564f51ee58b833687c179b418a0cdbf2fb38ebf559667e366a5dee80c4154`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
 - vmlinux: `ca6a484688b2f5b244797294a76b4d1154132678c56cb0eb2503859577b0a494`
 
@@ -38,7 +38,7 @@ Kết quả: 36 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T4 | T4.2 | LuCI và SSH mở ở LAN, bị tường lửa chặn ở WAN (yêu cầu an toàn) | **PASS** | không so với bản gốc | LAN mở, WAN chặn | {'lan80': b'HTTP/1.0 403 Forbidd', 'lan22': b'SSH-2.0-dropbear\r\n\x00\x00', 'wan80': Non… | ✔ mở WAN cho SSH mật khẩu trống |
 | T4 | T4.3 | sysupgrade nhận đúng ảnh, từ chối ảnh lạ và ảnh hỏng (E9) | **PASS** | tên máy trong metadata | nhận / từ chối / từ chối | (0, 1, 1) | ✔ bỏ kiểm tra tên máy |
 | T4 | T4.4 | Cấu hình còn nguyên sau khi khởi động lại (yêu cầu dùng thật) | **PASS** | không so với bản gốc | GiuLai | GiuLai | ✔ không lưu cấu hình |
-| T4 | T4.5 | Rootfs có đủ driver Wi-Fi, firmware b43 cho lõi rev 22 và SROM (E11, wl.ko gốc) | **PASS** | chip 435f, SROM rev 8; wl.ko: d11n0bsinitvals22, d11n0initvals22, d11ucode22_mimo | đủ | thiếu không, 29 file b43 | ✔ thiếu bcma.ko<br>✔ thiếu ucode cho lõi rev 22 |
+| T4 | T4.5 | Rootfs có driver Wi-Fi, SROM và firmware b43 lõi rev 22 trùng mảng trong wl.ko gốc (E11, wl.ko gốc) | **PASS** | wl.ko: d11ucode22_mimo 38352 B, d11n0initvals22 3888 B, d11n0bsinitvals22 280 B | đủ, trùng | thiếu không, khác không | ✔ thiếu bcma.ko<br>✔ ucode rev 22 là chỗ trống như gói broadcom-wl 5.100.138<br>✔ một initval sai |
 | T5 | T5.1 | Đọc ID switch: byte trên dây SPI của OpenWrt trùng driver gốc (E1, E2, E5) | **PASS** | bcm_enet.ko extsw_rreg_wrap → bcmsw_spi_rreg | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | ✔ chip trả ID khác<br>✔ coi switch gốc là MDIO |
 | T5 | T5.2 | Ghi thanh ghi 8/16/32 bit: byte trên dây trùng driver gốc (E2) | **PASS** | bcm_enet.ko extsw_wreg_wrap → bcmsw_spi_wreg | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | ✔ sai 1 bit dữ liệu |
 | T5 | T5.3 | Driver b53 nhận ra BCM53125 (bước bản MDIO cũ thất bại) (E5) | **PASS** | cferam.000 0x8060ff80 | 0x53125 | mã trả về 0, chip_id 0x53125 | ✔ bus chết, đọc toàn 0xff |

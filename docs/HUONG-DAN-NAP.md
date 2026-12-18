@@ -42,7 +42,8 @@ Xóa địa chỉ MAC trước khi đăng công khai.
 
 - DSL (cáp đồng) không được hỗ trợ.
 - Tên `lan1`–`lan4` có thể ngược thứ tự so với chữ in trên vỏ; màu LED là suy đoán.
-- Wi-Fi: từ beta2, `b43` có bản vá cho radio 2057 rev 12 của máy, chưa thử trên máy thật.
+- Wi-Fi: từ beta3, `b43` có bản vá cho radio 2057 rev 12 và firmware lõi rev 22 lấy từ
+  firmware gốc; chưa thử trên máy thật.
   Wi-Fi tắt sẵn. Bật: `[ -s /etc/config/wireless ] || wifi config`, rồi
   `uci set wireless.radio0.disabled=0; uci commit wireless; wifi`.
-  Bản beta1 không chạy Wi-Fi.
+  Beta1 và beta2 không chạy Wi-Fi.

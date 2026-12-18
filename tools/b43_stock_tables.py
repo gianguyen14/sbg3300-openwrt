@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Sinh bảng radio 2057 rev 12 cho b43 từ wl.ko trong firmware gốc của Zyxel.
+"""Sinh bảng radio 2057 rev 12 và firmware lõi rev 22 cho b43 từ wl.ko gốc của Zyxel.
 
 Bảng là dữ liệu của Broadcom, nên không lưu trong Git: lúc build, script này đọc
 firmware gốc của người dùng và viết một bản vá mac80211 thêm hai header.
@@ -10,7 +10,11 @@ Quy tắc chuyển đã được kiểm bằng chính các bảng b43 đang có 
   - bảng kênh 2,4 GHz = 18 byte radio + 6 thanh ghi PHY của mục có tần số < 3000;
   - bảng công suất phát = 128 từ 32 bit, nguyên văn.
 
-  b43_stock_tables.py <ra.patch>
+Firmware b43 cho lõi 802.11 rev 22 (ucode22_mimo, n0initvals22, n0bsinitvals22) cũng lấy
+từ wl.ko gốc (bản 6.30.102.7): bộ broadcom-wl 5.100.138 của OpenWrt chỉ có chỗ trống cho
+rev 22. Cách chuyển giống b43-fwcutter; đã đối chiếu với 105 file fwcutter cắt từ 5.100.138.
+
+  b43_stock_tables.py <ra.patch> [<thư mục firmware b43>]
 """
 import os
 import struct
@@ -80,6 +84,40 @@ def gain_table(wl, name):
     return list(struct.unpack(f">{len(d) // 4}I", d))
 
 
+FIRMWARE = {"ucode22_mimo.fw": "d11ucode22_mimo", "n0initvals22.fw": "d11n0initvals22",
+            "n0bsinitvals22.fw": "d11n0bsinitvals22"}
+
+
+def fw_ucode(d, end=">"):
+    """Mảng u32 microcode → file b43: 'u', ver 1, cỡ byte, rồi các từ big-endian."""
+    w = struct.unpack(f"{end}{len(d) // 4}I", d)
+    return b"u\x01\0\0" + struct.pack(">I", len(d)) + struct.pack(f">{len(w)}I", *w)
+
+
+def fw_initvals(d, end=">"):
+    """{u16 addr, u16 size, u32 value} đến addr 0xffff → struct b43_iv (bit 0x8000 = 32 bit)."""
+    out = []
+    for i in range(0, len(d), 8):
+        a, sz, v = struct.unpack_from(f"{end}HHI", d, i)
+        if a == 0xFFFF:
+            break
+        if sz == 4:
+            out.append(struct.pack(">HI", a | 0x8000, v))
+        elif sz == 2:
+            out.append(struct.pack(">HH", a, v))
+        else:
+            raise ValueError(f"initval cỡ {sz}")
+    else:
+        raise ValueError("initvals không có mục kết thúc")
+    return b"i\x01\0\0" + struct.pack(">I", len(out)) + b"".join(out)
+
+
+def firmware(stock):
+    wl = Wl(stock.file(WL))
+    return {f: (fw_ucode if f.startswith("ucode") else fw_initvals)(wl.obj(s))
+            for f, s in FIRMWARE.items()}
+
+
 def tables(stock):
     wl = Wl(stock.file(WL))
     return {
@@ -137,13 +175,19 @@ def patch(t):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    t = tables(Stock())
+    stock = Stock()
+    t = tables(stock)
     if len(t["chan"]) != 14 or len(t["epa"]) != 128 or not t["init"]:
         sys.exit(f"bảng lạ: {[(k, len(v)) for k, v in t.items()]}")
     with open(sys.argv[1], "w") as f:
         f.write(patch(t))
+    if len(sys.argv) == 3:
+        os.makedirs(sys.argv[2], exist_ok=True)
+        for name, data in firmware(stock).items():
+            with open(os.path.join(sys.argv[2], name), "wb") as f:
+                f.write(data)
 
 
 if __name__ == "__main__":

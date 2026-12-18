@@ -51,12 +51,32 @@ bảng khởi tạo radio, bảng kênh và 12 lệnh ghi radio sau bảng kênh
   trong Git: `tools/b43_stock_tables.py` sinh chúng lúc build từ firmware gốc.
 - T5.6–T5.8 chạy b43.ko của bản build và wl.ko gốc trên cùng mô hình: bảng khởi tạo
   (37 lệnh ghi), 14 kênh 2,4 GHz (476 lệnh ghi radio) và bảng gain trùng nhau.
-- Lõi 802.11 rev 22 cần `ucode22_mimo.fw`, `n0initvals22.fw`, `n0bsinitvals22.fw`. Gói
-  firmware b43 (broadcom-wl 5.100.138) có sẵn nhưng beta1 lọc bỏ vì danh sách lõi thiếu 22;
-  beta2 thêm vào (T4.5 kiểm, wl.ko gốc cũng mang `d11ucode22_mimo`).
+- Lõi 802.11 rev 22 cần `ucode22_mimo.fw`, `n0initvals22.fw`, `n0bsinitvals22.fw`; beta1 không có.
 - Chưa kiểm: chạy trên máy thật, công suất phát thực, hiệu chuẩn (b43 làm khác wl ở nhiều chỗ,
   kể cả khi radio là rev 8).
 
+## Beta2 (18/12/2026): radio được nhận, microcode không chạy
+
+```
+b43-phy0: Found Radio: Manuf 0x17F, ID 0x2057, Revision 12, Version 0
+ieee80211 phy0: Selected rate control algorithm 'minstrel_ht'
+b43-phy0 ERROR: Microcode not responding
+```
+
+- Đạt: b43 nhận radio rev 12, đăng ký `phy0`, tạo được `phy0-ap0`.
+- Không đạt: microcode không báo sẵn sàng. Nguyên nhân: ba file rev 22 trong gói broadcom-wl
+  5.100.138 chỉ là chỗ trống (`ucode22_mimo.fw` có 4 byte 0). Beta2 thêm chúng vào danh sách
+  lõi nên đã chép nguyên chỗ trống đó; T4.5 lúc ấy chỉ kiểm có file.
+- Sửa (beta3): lấy ba mảng `d11ucode22_mimo` (38352 byte), `d11n0initvals22`,
+  `d11n0bsinitvals22` từ wl.ko gốc (bản 6.30.102.7), chuyển như b43-fwcutter. Cách chuyển
+  được đối chiếu với 105 file fwcutter cắt từ broadcom-wl 5.100.138: trùng từng byte.
+  T4.5 giờ giải ngược từng file trong rootfs và so với mảng gốc; mẫu "chỗ trống" bị chặn.
+
+## Cổng (beta2)
+
+- `lan1`: có link, máy tính của chủ máy cắm vào đây. `lan2`–`lan4`, `wan`: không có cáp.
+- Còn thiếu: cổng nào in trên vỏ ứng với `lan1`, và WAN khi cắm modem.
+
 ## Chưa có số liệu
 
-Cổng LAN 1–4, WAN, LED, nút, USB.
+LED, nút, USB.

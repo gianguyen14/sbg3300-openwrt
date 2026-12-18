@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """T4: phần mềm của bản build chạy thật trong QEMU."""
 import glob
+import struct
 import json
 import os
 import tempfile
@@ -109,35 +110,97 @@ def _(x):
 # lõi 802.11 rev 22 (dmesg máy thật) → tên file b43 nạp (main.c) ↔ mảng trong wl.ko gốc
 FW22 = {"ucode22_mimo.fw": "d11ucode22_mimo", "n0initvals22.fw": "d11n0initvals22",
         "n0bsinitvals22.fw": "d11n0bsinitvals22"}
+DRIVERS = {"b43.ko", "bcma.ko", "mac80211.ko", "cfg80211.ko", "bcm6362-sprom.bin", "leds-bcm6328.ko"}
 
 
-@check("T4", "T4.5", "Rootfs có đủ driver Wi-Fi, firmware b43 cho lõi rev 22 và SROM", "E11, wl.ko gốc",
-       ["rootfs"])
-def t4_wifi(x):
+def decode_fw(name, data):
+    """Đọc file b43 như main.c: trả về dạng mảng trong wl.ko (big-endian)."""
+    kind, ver, size = data[0:1], data[1], struct.unpack_from(">I", data, 4)[0]
+    body = data[8:]
+    if ver != 1:
+        raise ValueError(f"{name}: header ver {ver}")
+    if name.startswith("ucode"):
+        if kind != b"u" or size != len(body):
+            raise ValueError(f"{name}: header sai")
+        return body
+    if kind != b"i":
+        raise ValueError(f"{name}: header sai")
+    out, i = b"", 0
+    for _ in range(size):
+        (os_,) = struct.unpack_from(">H", body, i)
+        if os_ & 0x8000:
+            out += struct.pack(">HHI", os_ & 0x7FFF, 4, struct.unpack_from(">I", body, i + 2)[0])
+            i += 6
+        else:
+            out += struct.pack(">HHI", os_, 2, struct.unpack_from(">H", body, i + 2)[0])
+            i += 4
+    if i != len(body):
+        raise ValueError(f"{name}: thừa {len(body) - i} byte")
+    return out
+
+
+def stock_fw(stock, sym):
+    """Mảng trong wl.ko gốc; initvals cắt ở mục kết thúc addr 0xffff."""
     from .kmod import Elf
     from .wifi import WL
-    syms = {s[0] for s in Elf(x.stock.file(WL)).syms}
-    stock = sorted(v for v in FW22.values() if v in syms)
-    names = getattr(x, "fake", None) or \
-        {os.path.relpath(p, x.rootfs) for p in glob.glob(x.rootfs + "/lib/**", recursive=True)}
-    base = {os.path.basename(n) for n in names}
-    fw = {os.path.basename(n) for n in names if "/b43/" in n}
-    need = {"b43.ko", "bcma.ko", "mac80211.ko", "cfg80211.ko", "bcm6362-sprom.bin",
-            "leds-bcm6328.ko"}
-    miss = sorted(need - base) + sorted(set(FW22) - fw)
-    return Row("chip 435f, SROM rev 8; wl.ko: " + ", ".join(stock), "đủ",
-               f"thiếu {miss or 'không'}, {len(fw)} file b43",
-               not miss and len(stock) == len(FW22))
+    e = Elf(stock.file(WL))
+    _, val, size, _, shn = e.sym(sym)
+    d = e.d[e.sh[shn][4] + val:][:size]
+    if "initvals" in sym:
+        end = next(i for i in range(0, len(d), 8) if d[i:i + 2] == b"\xff\xff")
+        d = d[:end]
+    return d
+
+
+@check("T4", "T4.5", "Rootfs có driver Wi-Fi, SROM và firmware b43 lõi rev 22 trùng mảng trong wl.ko gốc",
+       "E11, wl.ko gốc", ["rootfs"])
+def t4_wifi(x):
+    if getattr(x, "fake", None) is not None:
+        names, fw = x.fake
+    else:
+        names = {os.path.basename(p) for p in glob.glob(x.rootfs + "/lib/**", recursive=True)}
+        fw = {}
+        for f in FW22:
+            p = os.path.join(x.rootfs, "lib/firmware/b43", f)
+            if os.path.exists(p):
+                with open(p, "rb") as h:
+                    fw[f] = h.read()
+    miss = sorted(DRIVERS - names) + sorted(set(FW22) - set(fw))
+    sizes, bad = {}, []
+    for f, sym in FW22.items():
+        want = stock_fw(x.stock, sym)
+        sizes[sym] = len(want)
+        if f in fw and decode_fw(f, fw[f]) != want:
+            bad.append(f)
+    return Row("wl.ko: " + ", ".join(f"{k} {v} B" for k, v in sizes.items()), "đủ, trùng",
+               f"thiếu {miss or 'không'}, khác {bad or 'không'}",
+               not miss and not bad and all(sizes.values()))
 
 
 @mutant(t4_wifi, "thiếu bcma.ko")
 def _(x):
-    x.fake = {"lib/b43.ko", *(f"lib/firmware/b43/{f}" for f in FW22)}
+    x.fake = (DRIVERS - {"bcma.ko"}, _fw_ok(x))
 
 
-@mutant(t4_wifi, "thiếu ucode cho lõi rev 22")
+@mutant(t4_wifi, "ucode rev 22 là chỗ trống như gói broadcom-wl 5.100.138")
 def _(x):
-    x.fake = {f"lib/{n}" for n in ("b43.ko", "bcma.ko", "mac80211.ko", "cfg80211.ko",
-                                   "firmware/bcm6362-sprom.bin", "leds-bcm6328.ko")} | \
-        {"lib/firmware/b43/ucode16_mimo.fw", "lib/firmware/b43/n0initvals22.fw",
-         "lib/firmware/b43/n0bsinitvals22.fw"}
+    fw = _fw_ok(x)
+    fw["ucode22_mimo.fw"] = b"u\x01\0\0\0\0\0\x04\0\0\0\0"
+    x.fake = (DRIVERS, fw)
+
+
+@mutant(t4_wifi, "một initval sai")
+def _(x):
+    fw = _fw_ok(x)
+    d = bytearray(fw["n0initvals22.fw"])
+    d[11] ^= 1
+    fw["n0initvals22.fw"] = bytes(d)
+    x.fake = (DRIVERS, fw)
+
+
+def _fw_ok(x):
+    with_files = {}
+    for f in FW22:
+        with open(os.path.join(x.rootfs, "lib/firmware/b43", f), "rb") as h:
+            with_files[f] = h.read()
+    return with_files
