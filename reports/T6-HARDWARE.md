@@ -39,6 +39,24 @@ b43 bcma0:1: probe with driver b43 failed with error -122
   (`main.c`, `radio_2057.c`). Radio của máy là rev 12, nên driver dừng ở bước nhận radio.
 - T4.5 chỉ kiểm tra file driver có trong rootfs, nên không bắt được lỗi này.
 
+### Sửa (bản vá 0004, cho beta2)
+
+wl.ko gốc (`/lib/modules/2.6.30/extra/wl.ko`, có tên hàm) chọn bảng riêng cho BCM6362 radio rev 12:
+`regs_2057_rev12`, `chan_info_nphyrev8_2057_rev12`, và bảng gain PA ngoài
+`nphy_tpc_txgain_epa_2057rev7` (SPROM gốc: FEM2G extpa_gain = 3). Chạy wl gốc với rev 8 và rev 12
+trên mô hình thanh ghi: phần khởi tạo PHY, rcal và hiệu chuẩn định kỳ ghi giống hệt nhau; chỉ
+bảng khởi tạo radio, bảng kênh và 12 lệnh ghi radio sau bảng kênh là khác.
+
+- Bản vá 0004 thêm đúng ba điểm đó vào b43. Các bảng là dữ liệu của Broadcom nên không nằm
+  trong Git: `tools/b43_stock_tables.py` sinh chúng lúc build từ firmware gốc.
+- T5.6–T5.8 chạy b43.ko của bản build và wl.ko gốc trên cùng mô hình: bảng khởi tạo
+  (37 lệnh ghi), 14 kênh 2,4 GHz (476 lệnh ghi radio) và bảng gain trùng nhau.
+- Lõi 802.11 rev 22 cần `ucode22_mimo.fw`, `n0initvals22.fw`, `n0bsinitvals22.fw`. Gói
+  firmware b43 (broadcom-wl 5.100.138) có sẵn nhưng beta1 lọc bỏ vì danh sách lõi thiếu 22;
+  beta2 thêm vào (T4.5 kiểm, wl.ko gốc cũng mang `d11ucode22_mimo`).
+- Chưa kiểm: chạy trên máy thật, công suất phát thực, hiệu chuẩn (b43 làm khác wl ở nhiều chỗ,
+  kể cả khi radio là rev 8).
+
 ## Chưa có số liệu
 
 Cổng LAN 1–4, WAN, LED, nút, USB.

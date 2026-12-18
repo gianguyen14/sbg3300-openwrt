@@ -20,7 +20,7 @@ from stockproof import framework as fw           # noqa: E402
 from stockproof.oracle import Oracle             # noqa: E402
 from stockproof.stock import Stock, sha256       # noqa: E402
 
-for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks_hw"):
+for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks_hw", "checks_wifi"):
     try:
         __import__("stockproof." + mod)
     except ModuleNotFoundError as e:
@@ -30,6 +30,7 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks
 
 DIR_FILES = {"image": "sbg3300-openwrt-recovery.bin",
              "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko", "offsets": "offsets.o",
+             "b43": "b43.ko", "b43offsets": "offsets_b43.o",
              "config": "kernel.config", "rootfs": "rootfs"}
 
 
@@ -53,6 +54,8 @@ def main():
     ap.add_argument("--rootfs")
     ap.add_argument("--sysupgrade")
     ap.add_argument("--offsets", help="offsets.o của bản build (T5)")
+    ap.add_argument("--b43", help="b43.ko chưa strip (T5.6–T5.8)")
+    ap.add_argument("--b43offsets", help="offsets_b43.o của bản build (T5.6–T5.8)")
     ap.add_argument("--qemu", help="qemu-system-mips (T4)")
     ap.add_argument("--malta", help="thư mục chứa kernel.bin và rootfs.tar.gz của target malta/be")
     ap.add_argument("--dir", help="thư mục tools/build-firmware.sh tạo ra; điền sẵn mọi đầu vào")
@@ -68,7 +71,7 @@ def main():
     ctx = fw.Ctx(stock=s, stock_bytes=s.data, oracle=Oracle(s), debug=a.debug,
                  image=rd(a.image), dtb=rd(a.dtb),
                  vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs,
-                 bcma=rd(a.bcma), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
+                 bcma=rd(a.bcma), b43=rd(a.b43), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
                  malta_kernel=a.malta and os.path.join(a.malta, "openwrt-malta-be-generic-kernel.bin"),
                  malta_rootfs=a.malta and os.path.join(a.malta, "openwrt-malta-be-rootfs.tar.gz"))
     if ctx.vmlinux:
@@ -77,6 +80,9 @@ def main():
     if a.offsets:
         from stockproof.checks_hw import Types
         ctx.types = Types(rd(a.offsets))
+    if a.b43offsets:
+        from stockproof.checks_hw import Types
+        ctx.b43types = Types(rd(a.b43offsets))
     try:
         res = fw.run(ctx, a.level)
     finally:

@@ -106,20 +106,38 @@ def _(x):
     x.forget = True
 
 
-@check("T4", "T4.5", "Rootfs có đủ driver Wi-Fi, firmware b43 và SROM", "E11",
+# lõi 802.11 rev 22 (dmesg máy thật) → tên file b43 nạp (main.c) ↔ mảng trong wl.ko gốc
+FW22 = {"ucode22_mimo.fw": "d11ucode22_mimo", "n0initvals22.fw": "d11n0initvals22",
+        "n0bsinitvals22.fw": "d11n0bsinitvals22"}
+
+
+@check("T4", "T4.5", "Rootfs có đủ driver Wi-Fi, firmware b43 cho lõi rev 22 và SROM", "E11, wl.ko gốc",
        ["rootfs"])
 def t4_wifi(x):
+    from .kmod import Elf
+    from .wifi import WL
+    syms = {s[0] for s in Elf(x.stock.file(WL)).syms}
+    stock = sorted(v for v in FW22.values() if v in syms)
     names = getattr(x, "fake", None) or \
         {os.path.relpath(p, x.rootfs) for p in glob.glob(x.rootfs + "/lib/**", recursive=True)}
     base = {os.path.basename(n) for n in names}
+    fw = {os.path.basename(n) for n in names if "/b43/" in n}
     need = {"b43.ko", "bcma.ko", "mac80211.ko", "cfg80211.ko", "bcm6362-sprom.bin",
             "leds-bcm6328.ko"}
-    fw = [n for n in names if "/b43/ucode" in n]
-    miss = sorted(need - base)
-    return Row("chip 435f, SROM rev 8", "đủ", f"thiếu {miss or 'không'}, {len(fw)} ucode",
-               not miss and bool(fw))
+    miss = sorted(need - base) + sorted(set(FW22) - fw)
+    return Row("chip 435f, SROM rev 8; wl.ko: " + ", ".join(stock), "đủ",
+               f"thiếu {miss or 'không'}, {len(fw)} file b43",
+               not miss and len(stock) == len(FW22))
 
 
 @mutant(t4_wifi, "thiếu bcma.ko")
 def _(x):
-    x.fake = {"lib/b43.ko", "lib/firmware/b43/ucode5.fw"}
+    x.fake = {"lib/b43.ko", *(f"lib/firmware/b43/{f}" for f in FW22)}
+
+
+@mutant(t4_wifi, "thiếu ucode cho lõi rev 22")
+def _(x):
+    x.fake = {f"lib/{n}" for n in ("b43.ko", "bcma.ko", "mac80211.ko", "cfg80211.ko",
+                                   "firmware/bcm6362-sprom.bin", "leds-bcm6328.ko")} | \
+        {"lib/firmware/b43/ucode16_mimo.fw", "lib/firmware/b43/n0initvals22.fw",
+         "lib/firmware/b43/n0bsinitvals22.fw"}

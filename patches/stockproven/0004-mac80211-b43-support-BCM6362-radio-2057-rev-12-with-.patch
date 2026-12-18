@@ -1,0 +1,141 @@
+From fa1d0eb7065aa957f19c4d1ea359f417df3cade1 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 19:10:31 +0700
+Subject: [PATCH] mac80211: b43: support BCM6362 radio 2057 rev 12 with
+ external PA
+
+The radio tables are generated from the owner's stock firmware at build
+time by tools/b43_stock_tables.py and dropped in as patch 879.
+---
+ ...b43-support-BCM6362-radio-2057-rev12.patch | 119 ++++++++++++++++++
+ 1 file changed, 119 insertions(+)
+ create mode 100644 package/kernel/mac80211/patches/brcm/880-b43-support-BCM6362-radio-2057-rev12.patch
+
+diff --git a/package/kernel/mac80211/patches/brcm/880-b43-support-BCM6362-radio-2057-rev12.patch b/package/kernel/mac80211/patches/brcm/880-b43-support-BCM6362-radio-2057-rev12.patch
+new file mode 100644
+index 0000000000..415b142a8d
+--- /dev/null
++++ b/package/kernel/mac80211/patches/brcm/880-b43-support-BCM6362-radio-2057-rev12.patch
+@@ -0,0 +1,119 @@
++From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
++Subject: [PATCH] b43: support BCM6362 radio 2057 rev 12 with external PA
++
++The BCM6362 in the Zyxel SBG3300-N000 has radio 2057 revision 12 and an
++external 2.4 GHz PA (extpa_gain 3). b43 only knew revision 8 with the
++internal PA. Follow what the stock wl driver does for this chip:
++
++- regs_2057_rev12 as init table, chan_info_nphyrev8_2057_rev12 for channels
++- after the channel table, 12 radio writes that rev 8 does not do
++- nphy_tpc_txgain_epa_2057rev7 as 2 GHz ePA gain table on BCM6362
++
++The tables come from tools/b43_stock_tables.py at build time.
++---
++--- a/drivers/net/wireless/broadcom/b43/main.c
+++++ b/drivers/net/wireless/broadcom/b43/main.c
++@@ -4630,7 +4630,7 @@
++ 			unsupported = 1;
++ 		if (radio_id == 0x2057 &&
++ 		    !(radio_rev == 8 || radio_rev == 9 ||
++-		      radio_rev == 14))
+++		      radio_rev == 12 || radio_rev == 14))
++ 			unsupported = 1;
++ 		break;
++ 	case B43_PHYTYPE_LP:
++--- a/drivers/net/wireless/broadcom/b43/phy_n.c
+++++ b/drivers/net/wireless/broadcom/b43/phy_n.c
++@@ -755,6 +755,24 @@
++ 			}
++ 		}
++ 		break;
+++	case 12: /* BCM6362: wl writes these after the channel table */
+++		if (b43_current_band(dev->wl) == NL80211_BAND_2GHZ &&
+++		    !b43_nphy_ipa(dev)) {
+++			int core;
+++
+++			for (core = 0; core < 2; core++) {
+++				int o = core ? 0x85 : 0;
+++
+++				b43_radio_write(dev, o + R2057_TXGM_IDAC_BLEED_CORE0, 0x70);
+++				b43_radio_write(dev, o + R2057_PAD2G_TUNE_PUS_CORE0, 0x53);
+++				b43_radio_write(dev, o + R2057_IPA2G_CASCONV_CORE0, 0x0f);
+++				b43_radio_write(dev, o + R2057_IPA2G_IMAIN_CORE0, 0x0f);
+++				b43_radio_write(dev, o + R2057_IPA2G_BIAS_FILTER_CORE0, 0xee);
+++			}
+++			b43_radio_write(dev, R2057_TXMIX2G_TUNE_BOOST_PU_CORE0, 0x61);
+++			b43_radio_write(dev, R2057_TXMIX2G_TUNE_BOOST_PU_CORE1, 0x61);
+++		}
+++		break;
++ 	case 14: /* 2 GHz only */
++ 		b43_radio_write(dev, R2057_RFPLL_LOOPFILTER_R1, 0x1b);
++ 		b43_radio_write(dev, R2057_CP_KPD_IDAC, 0x3f);
++--- a/drivers/net/wireless/broadcom/b43/radio_2057.c
+++++ b/drivers/net/wireless/broadcom/b43/radio_2057.c
++@@ -712,6 +712,9 @@
++ 	},
++ };
++ 
+++/* BCM6362 rev 12 tables, generated from the stock wl driver at build time */
+++#include "radio_2057_rev12.h"
+++
++ void r2057_upload_inittabs(struct b43_wldev *dev)
++ {
++ 	struct b43_phy *phy = &dev->phy;
++@@ -734,6 +737,10 @@
++ 			/* BCM6362 single-die 2.4 GHz. */
++ 			table = r2057_rev8_init[0];
++ 			size = ARRAY_SIZE(r2057_rev8_init);
+++		} else if (phy->radio_rev == 12) {
+++			/* BCM6362, second radio revision: wl picks regs_2057_rev12 */
+++			table = r2057_rev12_init[0];
+++			size = ARRAY_SIZE(r2057_rev12_init);
++ 		}
++ 		break;
++ 	case 9:
++@@ -784,6 +791,9 @@
++ 		} else if (phy->radio_rev == 8) {
++ 			e_r7_2g = b43_nphy_chantab_phy_rev8_radio_rev8;
++ 			len = ARRAY_SIZE(b43_nphy_chantab_phy_rev8_radio_rev8);
+++		} else if (phy->radio_rev == 12) {
+++			e_r7_2g = b43_nphy_chantab_phy_rev8_radio_rev12;
+++			len = ARRAY_SIZE(b43_nphy_chantab_phy_rev8_radio_rev12);
++ 		}
++ 		break;
++ 	case 16:
++--- a/drivers/net/wireless/broadcom/b43/tables_nphy.c
+++++ b/drivers/net/wireless/broadcom/b43/tables_nphy.c
++@@ -14,6 +14,8 @@
++ #include "tables_nphy.h"
++ #include "phy_common.h"
++ #include "phy_n.h"
+++/* BCM6362 2 GHz ePA gain table, generated from the stock wl driver */
+++#include "tables_nphy_epa_6362.h"
++ 
++ static const u8 b43_ntab_adjustpower0[] = {
++ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++@@ -3775,6 +3777,13 @@
++ 		case 4:
++ 		case 3:
++ 			return b43_ntab_tx_gain_epa_rev3_2g;
+++		case 8:
+++			/* wl: nphy_tpc_txgain_epa_2057rev7 on BCM6362 (radio version 0,
+++			 * the only one seen; b43 keeps the radio ID in radio_ver) */
+++			if (dev->dev->chip_id == 0x6362 && phy->radio_ver == 0x2057 &&
+++			    (phy->radio_rev == 8 || phy->radio_rev == 12))
+++				return b43_ntab_tx_gain_epa_2057_rev7_2g;
+++			fallthrough;
++ 		default:
++ 			b43err(dev->wl,
++ 			       "No 2GHz EPA gain table available for this device\n");
++@@ -3798,7 +3807,8 @@
++ 				return b43_ntab_rf_pwr_offset_2057_rev9_2g;
++ 			break;
++ 		case 8:
++-			if (phy->radio_rev == 8)
+++			/* wl programs the same values for rev 8 and rev 12 */
+++			if (phy->radio_rev == 8 || phy->radio_rev == 12)
++ 				return b43_ntab_rf_pwr_offset_2057_rev8_2g;
++ 			break;
++ 		}
+-- 
+2.47.3
+

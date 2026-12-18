@@ -1,13 +1,13 @@
 # Bảng minh chứng
 
-Sinh tự động bởi `tools/proof.py` ngày 14/12/2026. Không sửa tay.
+Sinh tự động bởi `tools/proof.py` ngày 18/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `8432ce4d90fb855d6641c212d20369baee47ca4d0edb6579d16d754abdabdfd5`
+- file nạp: `82c874fc297929fce3c69f5183521d706dc31b4add28d79e6818666f2c8e397b`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
-- vmlinux: `a502aa18cdf2b95fa75b8d6ad08a13f549ace5f97a7f4cfa89f6d9ea07530e75`
+- vmlinux: `ca6a484688b2f5b244797294a76b4d1154132678c56cb0eb2503859577b0a494`
 
-Kết quả: 33 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 36 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -38,9 +38,12 @@ Kết quả: 33 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T4 | T4.2 | LuCI và SSH mở ở LAN, bị tường lửa chặn ở WAN (yêu cầu an toàn) | **PASS** | không so với bản gốc | LAN mở, WAN chặn | {'lan80': b'HTTP/1.0 403 Forbidd', 'lan22': b'SSH-2.0-dropbear\r\n\x00\x00', 'wan80': Non… | ✔ mở WAN cho SSH mật khẩu trống |
 | T4 | T4.3 | sysupgrade nhận đúng ảnh, từ chối ảnh lạ và ảnh hỏng (E9) | **PASS** | tên máy trong metadata | nhận / từ chối / từ chối | (0, 1, 1) | ✔ bỏ kiểm tra tên máy |
 | T4 | T4.4 | Cấu hình còn nguyên sau khi khởi động lại (yêu cầu dùng thật) | **PASS** | không so với bản gốc | GiuLai | GiuLai | ✔ không lưu cấu hình |
-| T4 | T4.5 | Rootfs có đủ driver Wi-Fi, firmware b43 và SROM (E11) | **PASS** | chip 435f, SROM rev 8 | đủ | thiếu không, 8 ucode | ✔ thiếu bcma.ko |
+| T4 | T4.5 | Rootfs có đủ driver Wi-Fi, firmware b43 cho lõi rev 22 và SROM (E11, wl.ko gốc) | **PASS** | chip 435f, SROM rev 8; wl.ko: d11n0bsinitvals22, d11n0initvals22, d11ucode22_mimo | đủ | thiếu không, 29 file b43 | ✔ thiếu bcma.ko<br>✔ thiếu ucode cho lõi rev 22 |
 | T5 | T5.1 | Đọc ID switch: byte trên dây SPI của OpenWrt trùng driver gốc (E1, E2, E5) | **PASS** | bcm_enet.ko extsw_rreg_wrap → bcmsw_spi_rreg | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | ✔ chip trả ID khác<br>✔ coi switch gốc là MDIO |
 | T5 | T5.2 | Ghi thanh ghi 8/16/32 bit: byte trên dây trùng driver gốc (E2) | **PASS** | bcm_enet.ko extsw_wreg_wrap → bcmsw_spi_wreg | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | ✔ sai 1 bit dữ liệu |
 | T5 | T5.3 | Driver b53 nhận ra BCM53125 (bước bản MDIO cũ thất bại) (E5) | **PASS** | cferam.000 0x8060ff80 | 0x53125 | mã trả về 0, chip_id 0x53125 | ✔ bus chết, đọc toàn 0xff |
 | T5 | T5.4 | Trình tự bật nguồn Wi-Fi trùng từng bước với kernel gốc (kernel gốc) | **PASS** | vmlinux 0x80471fe8..0x80472070 | [('clk', 32), ('reset', 18432), ('reset', 0), ('0x0', 5), ('0x10', 3), ('0x0', 4), ('0x0'… | [('clk', 32), ('reset', 18432), ('reset', 0), ('0x0', 5), ('0x10', 3), ('0x0', 4), ('0x0'… | ✔ đảo thứ tự hai bước cuối |
 | T5 | T5.5 | Kernel gắn đúng rootfs của bank vừa boot qua 4 lần nạp liên tiếp (kernel gốc 0x8021f2f8) | **PASS** | chọn theo số thứ tự trong tag | ubi = JFFS2 + 0x540000, hết ở cuối ảnh | ['bank 2: ubi 0x4560000+0x1160000', 'bank 1: ubi 0x580000+0x1160000', 'bank 2: ubi 0x4560… | ✔ chọn bank theo tên cferam.000 (mã OpenWrt chưa vá)<br>✔ ảnh không có UBI |
+| T5 | T5.6 | b43 nạp bảng khởi tạo radio 2057 rev 12 giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_switch_radio_nphy → wlc_phy_init_radio_regs_allbands(regs_2057_rev12) | 37 lệnh ghi ['0x051=0x70', '0x059=0x88', '0x05c=0x20']… | 37 lệnh ghi ['0x051=0x70', '0x059=0x88', '0x05c=0x20']… | ✔ một giá trị trong bảng khởi tạo sai<br>✔ dùng bảng của rev 8 |
+| T5 | T5.7 | b43 đặt kênh 1–14 (2,4 GHz) với đúng lệnh ghi radio như wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_chanspec_set_nphy(0x1001…0x100e), bỏ 10 thanh ghi 5 GHz (wl ghi 0) | 616 lệnh ghi radio trên 14 kênh | 476 lệnh ghi radio | ✔ một byte bảng kênh 1 sai<br>✔ dùng bảng kênh và trình tự của rev 8<br>✔ thiếu 12 lệnh ghi riêng của rev 12 (nhánh PA trong) |
+| T5 | T5.8 | b43 chọn bảng gain phát PA ngoài 2,4 GHz giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_get_epa_gaintbl_nphy → nphy_tpc_txgain_epa_2057rev7 | 128 từ, đầu 1049003e1049003b | 128 từ, đầu 1049003e1049003b | ✔ một mức gain sai<br>✔ radio rev khác (không có bảng) |

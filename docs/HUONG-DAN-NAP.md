@@ -1,6 +1,7 @@
 # Hướng dẫn nạp OpenWrt cho SBG3300-N000
 
-Bản này đã boot trên một máy thật. Wi-Fi không chạy; các cổng còn đang kiểm tra.
+Bản này đã boot trên một máy thật. Wi-Fi có bản vá mới nhưng chưa thử trên máy; các cổng còn
+đang kiểm tra.
 
 ## Chọn file
 
@@ -41,4 +42,7 @@ Xóa địa chỉ MAC trước khi đăng công khai.
 
 - DSL (cáp đồng) không được hỗ trợ.
 - Tên `lan1`–`lan4` có thể ngược thứ tự so với chữ in trên vỏ; màu LED là suy đoán.
-- Wi-Fi không chạy: driver `b43` chưa hỗ trợ radio của máy. Dùng USB Wi-Fi hoặc bộ phát rời.
+- Wi-Fi: từ beta2, `b43` có bản vá cho radio 2057 rev 12 của máy, chưa thử trên máy thật.
+  Wi-Fi tắt sẵn. Bật: `[ -s /etc/config/wireless ] || wifi config`, rồi
+  `uci set wireless.radio0.disabled=0; uci commit wireless; wifi`.
+  Bản beta1 không chạy Wi-Fi.
