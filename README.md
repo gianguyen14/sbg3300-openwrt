@@ -11,7 +11,7 @@ chip Broadcom BCM63168D0.
 | Phần | Trạng thái |
 |---|---|
 | LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | đã port, chưa thử trên máy |
-| Wi-Fi 2,4 GHz (`b43`, tối đa 54 Mbps) | đã port, chưa thử trên máy, mặc định tắt |
+| Wi-Fi 2,4 GHz | **không chạy**: b43 chưa hỗ trợ radio 2057 rev 12 của máy (xem `reports/T6-HARDWARE.md`) |
 | NAND, sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
 | DSL (cổng cáp đồng) | không hỗ trợ |
 
