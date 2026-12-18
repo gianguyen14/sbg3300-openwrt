@@ -1,6 +1,6 @@
 # Hướng dẫn nạp OpenWrt cho SBG3300-N000
 
-Bản này **chưa chạy thử trên máy thật**. Nó mới qua các test T0–T5 trên máy build.
+Bản này đã boot trên một máy thật. Wi-Fi không chạy; các cổng còn đang kiểm tra.
 
 ## Chọn file
 
@@ -32,7 +32,7 @@ file gốc đều không ghi vào đó, nên luôn nạp lại được bằng c
 
 ```sh
 dmesg | grep -iE 'b53|switch|hsspi|bcma|b43|nand|ubi|wfi|cferam' > /tmp/t6.txt
-cat /proc/mtd >> /tmp/t6.txt; ip link >> /tmp/t6.txt; wifi status >> /tmp/t6.txt
+cat /proc/mtd >> /tmp/t6.txt; ip link >> /tmp/t6.txt
 ```
 
 Xóa địa chỉ MAC trước khi đăng công khai.
@@ -41,4 +41,4 @@ Xóa địa chỉ MAC trước khi đăng công khai.
 
 - DSL (cáp đồng) không được hỗ trợ.
 - Tên `lan1`–`lan4` có thể ngược thứ tự so với chữ in trên vỏ; màu LED là suy đoán.
-- Wi-Fi 2,4 GHz dùng driver `b43`, chỉ có tốc độ chuẩn g (tối đa 54 Mbps) và mặc định tắt.
+- Wi-Fi không chạy: driver `b43` chưa hỗ trợ radio của máy. Dùng USB Wi-Fi hoặc bộ phát rời.

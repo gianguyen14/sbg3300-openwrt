@@ -3,8 +3,8 @@
 Bản port OpenWrt (Linux 6.18) cho Zyxel SBG3300-N000, board `963168MXH_17A`,
 chip Broadcom BCM63168D0.
 
-> ⚠️ **Firmware hiện tại chưa được nạp thử trên máy thật.** Nó mới qua các test
-> trên máy build. Giữ sẵn firmware gốc của Zyxel để cứu máy.
+> ⚠️ **Mới thử trên một máy thật**: boot và SSH qua LAN được, Wi-Fi không chạy, các cổng còn
+> đang kiểm tra. Giữ sẵn firmware gốc của Zyxel để cứu máy.
 
 ## Phần nào có, phần nào không
 
@@ -12,7 +12,8 @@ chip Broadcom BCM63168D0.
 |---|---|
 | LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | đã port, chưa thử trên máy |
 | Wi-Fi 2,4 GHz | **không chạy**: b43 chưa hỗ trợ radio 2057 rev 12 của máy (xem `reports/T6-HARDWARE.md`) |
-| NAND, sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
+| Boot qua trang trắng, NAND | chạy trên máy thật |
+| sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
 | DSL (cổng cáp đồng) | không hỗ trợ |
 
 ## Dùng
