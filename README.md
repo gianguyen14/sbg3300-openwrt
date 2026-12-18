@@ -12,7 +12,7 @@ chip Broadcom BCM63168D0.
 | Phần | Trạng thái |
 |---|---|
 | LAN 1–4 (BCM53125 qua HS-SPI), WAN Ethernet | đã port, chưa thử trên máy |
-| Wi-Fi 2,4 GHz | beta2: radio rev 12 được nhận nhưng microcode không chạy (firmware rev 22 rỗng). beta3 lấy firmware từ wl.ko gốc, **chưa thử trên máy** (`reports/T6-HARDWARE.md`) |
+| Wi-Fi 2,4 GHz | beta3: radio, microcode chạy và AP bật trên máy thật; **chưa thử kết nối thiết bị**, chỉ 802.11g (`reports/T6-HARDWARE.md`) |
 | Boot qua trang trắng, NAND | chạy trên máy thật |
 | sysupgrade, LED, nút Reset/WPS, USB | đã port, chưa thử trên máy |
 | DSL (cổng cáp đồng) | không hỗ trợ |

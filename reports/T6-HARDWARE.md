@@ -72,6 +72,20 @@ b43-phy0 ERROR: Microcode not responding
   được đối chiếu với 105 file fwcutter cắt từ broadcom-wl 5.100.138: trùng từng byte.
   T4.5 giờ giải ngược từng file trong rootfs và so với mảng gốc; mẫu "chỗ trống" bị chặn.
 
+## Beta3 (18/12/2026): microcode chạy, AP bật
+
+```
+b43-phy0: Found Radio: Manuf 0x17F, ID 0x2057, Revision 12, Version 0
+b43-phy0: Loading firmware version 784.2 (2014-05-09 02:20:03)
+hostapd: phy0-ap0: interface state UNINITIALIZED->ENABLED
+hostapd: phy0-ap0: AP-ENABLED
+iw: type AP, channel 1 (2412 MHz), width: 20 MHz (no HT), txpower 20.00 dBm
+```
+
+- Đạt: microcode lõi rev 22 lấy từ wl.ko gốc chạy (b43 đọc ra bản 784.2), hostapd bật AP.
+- Chưa kiểm: thiết bị khác thấy và kết nối được không, tốc độ, độ ổn định. AP đang chạy
+  không mã hóa và không HT (b43 không khai báo 802.11n, nên chỉ có 802.11g, tối đa 54 Mbit/s).
+
 ## Cổng (beta2)
 
 - `lan1`: có link, máy tính của chủ máy cắm vào đây. `lan2`–`lan4`, `wan`: không có cáp.
