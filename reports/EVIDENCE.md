@@ -3,11 +3,11 @@
 Sinh tự động bởi `tools/proof.py` ngày 19/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `3002c30f21d386772985c054af23705b2bcabd583a8bbc88d1e7797db5fe1984`
-- DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
-- vmlinux: `0d160208ddd8e539961567a5136f9f567a5c06b22f5c373befcef32db2d42e1b`
+- file nạp: `22bebb882ff479bc0568cbda12d51f78ff29577076a86549f82d28197f0d04c0`
+- DTB: `d8e170a0768f3eb7f6c8f7dbbe16abf5a3dc41e09d7ee2f8a6390162bfa59e2e`
+- vmlinux: `7dd7be1dc4509ef63c72321045e9dc25b962e1c78049efe1dfa5c0913947b2b3`
 
-Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 44 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -22,11 +22,11 @@ Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T2 | T2.1 | File nạp đúng khuôn .bin của Zyxel: chỉ thân và CRC khác bản gốc (E8, log máy) | **PASS** | tag gốc; cferam.000 0x8060904c | bản gốc được nhận: True | được nhận: True , 12 byte đầu khác, đuôi giống: True | ✔ đổi 1 byte trong đầu tag<br>✔ đổi 1 byte trong thân<br>✔ ảnh kiểu WFI (.w) của OpenWrt |
 | T2 | T2.2 | JFFS2 có cferam.000 gốc và vmlinux.lz, không node nào lỗi CRC (E10) | **PASS** | payload gốc, inode cferam.000 | 01b37819acd7dd9f | 01b37819acd7dd9f, ['1-openwrt', '2-openwrt', 'cferam.000', 'vmlinux.lz'], 0 node lỗi | ✔ thiếu cferam.000<br>✔ cferam.000 bị đổi 1 byte |
 | T2 | T2.3 | Đầu vmlinux.lz: kiểu nén như bản Zyxel, địa chỉ nạp như ảnh đã boot trên máy (E8, vmlinux.lz gốc) | **PASS** | vmlinux.lz gốc, byte 12..16 (LZMA lc/lp/pb, từ điển 4 MiB) | ('6d00004000', '0x82000000', '0x82000000') | ('6d00004000', '0x82000000', '0x82000000') | ✔ từ điển LZMA 8 MiB (mặc định của OpenWrt) |
-| T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887142 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
+| T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11903930 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
 | T3 | T3.2 | Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được (mã GPL Zyxel, kernel gốc) | **PASS** | thứ tự ghi tag rồi thân | 366 thao tác NAND | 12/12 lần cứu được bằng cách nạp lại | ✔ trình ghi xóa block 0 |
-| T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 11887142 byte đúng | ✔ toàn bộ bank 2 hỏng |
+| T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 11903930 byte đúng | ✔ toàn bộ bank 2 hỏng |
 | T3 | T3.4 | Cứu máy: từ OpenWrt ở cả hai bank, nạp .bin gốc là về firmware Zyxel (E8) | **PASS** | vmlinux gốc | entry 0x8035c520 | entry 0x8035c520, khớp: True | ✔ file cứu máy hỏng 1 byte |
-| T3 | T3.5 | Phần tự dời chép kernel + DTB về 0x80010000 nguyên vẹn (E8) | **PASS** | CFE giải nén tới 0x82000000 | nhảy vào 0x80010000 | pc 0x80010000, kernel 11807968 byte, DTB đúng: True | ✔ kernel khác với vmlinux đã build<br>✔ DTB khác |
+| T3 | T3.5 | Phần tự dời chép kernel + DTB về 0x80010000 nguyên vẹn (E8) | **PASS** | CFE giải nén tới 0x82000000 | nhảy vào 0x80010000 | pc 0x80010000, kernel 11824352 byte, DTB đúng: True | ✔ kernel khác với vmlinux đã build<br>✔ DTB khác |
 | T1 | T1.1 | Switch LAN: đúng bus, chip select, tốc độ, mode và đủ 4 cổng (E1, E2, E3) | **PASS** | vmlinux 0x408f14, 0x408f1c; bcm63xx_enet_probe+0x230 | ('hs-spi', 0, 781000, 3, [1, 2, 3, 4]) | ('hs-spi', 0, 781000, 3, [1, 2, 3, 4]) | ✔ chip select 1<br>✔ dùng MDIO (bản ngày 13/12)<br>✔ SPI 25 MHz |
 | T1 | T1.2 | WAN ở cổng 3/PHY4; hai switch nối nhau 1 Gbps full duplex (E4, E6) | **PASS** | vmlinux 0x408ee4; cferam.000 0x8060ffb4 | cổng [3, 4, 6], cổng 3→PHY 4 | wan=[3], PHY 4, nối qua port@6, [(1000, True), (1000, True)] | ✔ đường nối 100 Mbps |
 | T1 | T1.3 | Phân vùng NAND không chạm boot, data, BBT; ECC như log máy (E9, log máy) | **PASS** | cferam.000 0x80602d9c; log máy: ECC 15/512, data 0x7b00000 | {'boot': '0x0+0x20000', 'rootfs1': '0x20000+0x3d60000', 'rootfs2': '0x3d80000+0x3d60000',… | {'cferom': '0x0+0x20000 ro', 'wfi': '0x20000+0x7ac0000', 'data': '0x7b00000+0x400000 ro'} | ✔ vùng ghi lấn sang data |
@@ -52,3 +52,6 @@ Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T5 | T5.11 | b43 không ghi BCMA_CC_CHIPCTL (0x654) trên BCM6362, giống wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_init_nphy (si_pmu_chipcontrol/si_corereg) trên 0x6362 | 0 lần ghi CHIPCTL: [] | 0 lần ghi BCMA_CC_CHIPCTL (0x654): [] | ✔ bỏ điều kiện chip_id != 0x6362 (chạy như 0x43224)<br>✔ wl gốc trên chip 0x5357 (có ghi CHIPCTL) |
 | T5 | T5.12 | bcma_pmu_spuravoid_pllupdate (6362B0) ghi PLL giống si_pmu_spuravoid gốc (wl.ko gốc) | **PASS** | wl.ko: si_pmu_spuravoid(6362B0, spurmode=0/1/2) | {0: [('PLL', '0x11100010'), ('PLL', '0x3000a08'), ('PMUCTL', '0x410')], 1: [('PLL', '0x11… | {0: [('PLL', '0x11100010'), ('PLL', '0x3000a08'), ('PMUCTL', '0x410')], 1: [('PLL', '0x11… | ✔ thiếu nhánh chip_id 0x6362<br>✔ chip rev 0 (6362A0 không dùng nhánh 6362B0) |
 | T5 | T5.13 | b43 bật TXPCTL_CMD cho PHY rev ≥ 7 đúng thứ tự như wl gốc (wl.ko gốc) | **PASS** | wl.ko: wlc_phy_txpwrctrl_enable_nphy(1) trên PHY rev 8 (tắt 0xc000 → ghi idx → bật 0xe000) | [('0x1e7', '0x2019'), ('0x1e7', '0x202a'), ('0x222', '0x3b'), ('0x1e7', '0xe02a')] | [('0x1e7', '0x2019'), ('0x1e7', '0x202a'), ('0x222', '0x3b'), ('0x1e7', '0xe02a')] | ✔ dùng thứ tự cũ của PHY rev < 7 (bật 0xe000 trước khi ghi tx_pwr_idx) |
+| T5 | T5.14 | Rootfs có bcm63268-fap4ke.fw khớp từng byte với 3 đoạn 4Ke trong bcmfap.ko gốc (bcmfap.ko gốc) | **PASS** | bcmfap.ko: gSections4ke + section_{pentry,text,data} | 110676 B (pentry=1156, text=109432, data=16, bss=46272) | 110676 B, trùng=True | ✔ tệp firmware trống 4 byte 0<br>✔ đổi 1 byte trong section_text 4Ke |
+| T5 | T5.15 | Khởi tạo MMU, IRQ, Mailbox và thả reset FAP0 trùng thanh ghi với bcmfap.ko gốc (bcmfap.ko gốc) | **PASS** | bcmfap.ko: fap_init4ke + fapIrq_init + fapMailBox_hostInit + fap_enable4ke | MMU 8 ghi, init 8 ghi, DERET=0x4200001f, SMISB=0x10c00001 | MMU 8 ghi, init 8 ghi, khớp=True | ✔ sai địa chỉ khởi động 4Ke (0x9fc00000)<br>✔ sai mặt nạ căn lề MMU (128 KiB thay vì 256 KiB) |
+| T5 | T5.16 | Giao thức DQM Q31, cmdList/csumList IPv4 SNAT và nạp luồng FAP trùng bcmfap.ko gốc (bcmfap.ko gốc) | **PASS** | bcmfap.ko: fapDrv_Xmit2Fap + iopDma_CmdListAdd* + fapPkt_activate | Q31 12 từ, flowInfo 64 B, cmdList+csumList 168 B | Q31 12 từ, khớp_Q31=True, khớp_flow=True, khớp_cmd=True | ✔ sai mã msgType DRV_CTL (8 thay vì 3 như header 4.12L khác nhánh)<br>✔ sai địa chỉ IP SNAT trong cmdList |

@@ -20,7 +20,7 @@ from stockproof import framework as fw           # noqa: E402
 from stockproof.oracle import Oracle             # noqa: E402
 from stockproof.stock import Stock, sha256       # noqa: E402
 
-for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks_hw", "checks_wifi"):
+for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks_hw", "checks_wifi", "checks_fap"):
     try:
         __import__("stockproof." + mod)
     except ModuleNotFoundError as e:
