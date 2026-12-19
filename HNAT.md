@@ -39,10 +39,12 @@ Status: `OFFLINE-PROVEN (T5.14–T5.16 PASS) / NEEDS-DEVICE (T6)`.
    cat /sys/kernel/debug/bcm63268-fap/status
    ```
    Confirm `ready: 1` and `FAP0`/`FAP1` `alive=1` with incrementing `keepalive`.
-2. Test Phase 2 + Phase 3 (Ethernet DQM + hardware flow offloading):
+2. Test Phase 2 + Phase 3 (Ethernet DQM + hardware flow offloading; run in background with `network reload` so DSA brings `lan1`–`lan4` and `wan` back up):
    ```sh
-   echo 1 > /sys/module/bcm6368_enetsw/parameters/fap_enet
-   ip link set eth0 down && ip link set eth0 up
+   (echo 1 > /sys/module/bcm6368_enetsw/parameters/fap_enet; ip link set eth0 down; ip link set eth0 up; /etc/init.d/network reload) >/dev/null 2>&1 &
+   ```
+   Wait 5 seconds, reconnect SSH if needed, then enable hardware flow offloading:
+   ```sh
    uci set firewall.@defaults[0].flow_offloading='1'
    uci set firewall.@defaults[0].flow_offloading_hw='1'
    uci commit firewall && /etc/init.d/firewall restart

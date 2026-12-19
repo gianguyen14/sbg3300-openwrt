@@ -1,4 +1,4 @@
-From 71f0e245cef5131b3595a32d6b141ef583c7b49c Mon Sep 17 00:00:00 2001
+From 43216f0ef670ce01b998da17ac59cc8109dbaee1 Mon Sep 17 00:00:00 2001
 From: sbg3300 <sbg3300@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 00:50:00 +0700
 Subject: [PATCH] bmips: add BCM63268 FAP HNAT driver and enetsw DQM/flowtable
@@ -7,11 +7,11 @@ Subject: [PATCH] bmips: add BCM63268 FAP HNAT driver and enetsw DQM/flowtable
 ---
  target/linux/bmips/bcm63268/config-6.18       |    1 +
  .../bmips/dts/bcm63168-zyxel-sbg3300-n000.dts |   27 +
- .../net/ethernet/broadcom/bcm63268-fap.c      | 1444 +++++++++++++++++
- .../net/ethernet/broadcom/bcm63268-fap.h      |  298 ++++
- .../net/ethernet/broadcom/bcm6368-enetsw.c    |  238 +++
+ .../net/ethernet/broadcom/bcm63268-fap.c      | 1505 +++++++++++++++++
+ .../net/ethernet/broadcom/bcm63268-fap.h      |  307 ++++
+ .../net/ethernet/broadcom/bcm6368-enetsw.c    |  268 ++-
  ...roadcom-add-BCM63268-FAP-HNAT-driver.patch |   41 +
- 6 files changed, 2049 insertions(+)
+ 6 files changed, 2145 insertions(+), 4 deletions(-)
  create mode 100644 target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.c
  create mode 100644 target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.h
  create mode 100644 target/linux/bmips/patches-6.18/501-net-broadcom-add-BCM63268-FAP-HNAT-driver.patch
@@ -68,10 +68,10 @@ index ceab4fd3a6..aced8ee9f1 100644
  
 diff --git a/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.c b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.c
 new file mode 100644
-index 0000000000..30cd42f4c9
+index 0000000000..77ac7c0e0e
 --- /dev/null
 +++ b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.c
-@@ -0,0 +1,1444 @@
+@@ -0,0 +1,1505 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Broadcom BCM63168 / BCM63268 Forwarding Assist Processor (FAP) & HNAT Driver
@@ -109,6 +109,7 @@ index 0000000000..30cd42f4c9
 +#include <linux/seq_file.h>
 +#include <linux/slab.h>
 +#include <linux/spinlock.h>
++#include <linux/workqueue.h>
 +#include <net/dsa.h>
 +#include <net/pkt_cls.h>
 +
@@ -162,6 +163,8 @@ index 0000000000..30cd42f4c9
 +	bool alive;
 +	u32 keepalive_cnt;
 +	u32 keepalive_seq;
++	u16 keepalive_expected;
++	u16 print_ack_seq;
 +	u32 mbox_ok_cnt;
 +	u32 mbox_err_cnt;
 +	u32 mbox_print_cnt;
@@ -204,6 +207,8 @@ index 0000000000..30cd42f4c9
 +	/* Netfilter flowtable offload tracking */
 +	struct rhashtable flow_ht;
 +	struct list_head ft_cb_list;
++	struct delayed_work fw_work;
++	int fw_retries;
 +	bool ready;
 +};
 +
@@ -612,6 +617,36 @@ index 0000000000..30cd42f4c9
 +	return 0;
 +}
 +
++u32 bcm63268_fap_bpm_alloc(void)
++{
++	unsigned long flags;
++	u32 buf = 0;
++
++	if (!g_fap)
++		return 0;
++
++	spin_lock_irqsave(&g_fap->bpm_lock, flags);
++	if (g_fap->bpm_free_top > 0)
++		buf = g_fap->bpm_free_stack[--g_fap->bpm_free_top];
++	spin_unlock_irqrestore(&g_fap->bpm_lock, flags);
++	return buf;
++}
++EXPORT_SYMBOL_GPL(bcm63268_fap_bpm_alloc);
++
++void bcm63268_fap_bpm_free(u32 buf_kseg0)
++{
++	unsigned long flags;
++
++	if (!g_fap || !buf_kseg0)
++		return;
++
++	spin_lock_irqsave(&g_fap->bpm_lock, flags);
++	if (g_fap->bpm_free_top < BCM_FAP_BPM_NUM_BUFS)
++		g_fap->bpm_free_stack[g_fap->bpm_free_top++] = buf_kseg0;
++	spin_unlock_irqrestore(&g_fap->bpm_lock, flags);
++}
++EXPORT_SYMBOL_GPL(bcm63268_fap_bpm_free);
++
 +static void bcm_fap_handle_hostif_q30(struct bcm_fap_priv *priv,
 +				      struct bcm_fap_core *c)
 +{
@@ -709,21 +744,41 @@ index 0000000000..30cd42f4c9
 +			dev_info(priv->dev, "FAP%u 4Ke alive (seq=%u)\n",
 +				 c->idx, arg);
 +		}
-+		fap_writel(FAP_MBOX_MSG_KEEP_ALIVE_ECHO | arg,
-+			   c->ctrl, FAP_CTRL_GP_IN);
++		if (arg == c->keepalive_expected) {
++			/* In-sync: echo plain seq without bit 16 (matches bcmfap.ko) */
++			c->keepalive_expected = (arg + 1) & 0xffff;
++			fap_writel(arg, c->ctrl, FAP_CTRL_GP_IN);
++		} else {
++			/* Out-of-sync: resync with bit 16 set */
++			c->keepalive_expected = (arg + 1) & 0xffff;
++			fap_writel(FAP_MBOX_MSG_KEEP_ALIVE_ECHO | arg,
++				   c->ctrl, FAP_CTRL_GP_IN);
++		}
 +		break;
 +	case FAP_MBOX_MSG_PRINT:
++	case FAP_MBOX_MSG_LOG_ASSERT:
++	case FAP_MBOX_MSG_LOG_ERROR:
++	case FAP_MBOX_MSG_LOG_NOTICE:
 +	case FAP_MBOX_MSG_LOG_INFO:
 +	case FAP_MBOX_MSG_LOG_DEBUG:
 +		c->mbox_print_cnt++;
-+		if (c->printbuf && arg > 0 && arg < 2048) {
++		if (c->printbuf) {
 +			char line[160];
-+			size_t n = min_t(size_t, arg, sizeof(line) - 1);
 +
-+			memcpy(line, c->printbuf, n);
-+			line[n] = '\0';
-+			dev_dbg(priv->dev, "[FAP%u] %s", c->idx, line);
++			strscpy(line, (const char *)c->printbuf, sizeof(line));
++			if (msg_id <= FAP_MBOX_MSG_LOG_NOTICE)
++				dev_info_ratelimited(priv->dev, "[FAP%u] %s",
++						     c->idx, line);
++			else
++				dev_dbg(priv->dev, "[FAP%u] %s", c->idx, line);
 +		}
++		/* 4Ke waits for incrementing 16-bit ACK written to GP_IN */
++		c->print_ack_seq = (c->print_ack_seq + 1) & 0xffff;
++		fap_writel(c->print_ack_seq, c->ctrl, FAP_CTRL_GP_IN);
++		break;
++	case FAP_MBOX_MSG_WORD_HI:
++	case FAP_MBOX_MSG_WORD_LO:
++		fap_writel(arg, c->ctrl, FAP_CTRL_GP_IN);
 +		break;
 +	case FAP_MBOX_MSG_SUCCESS:
 +		c->mbox_ok_cnt++;
@@ -1221,6 +1276,8 @@ index 0000000000..30cd42f4c9
 +	wmb();
 +
 +	/* Program 4Ke MMU windows, IRQs, Mailbox, DQM, then release 4Ke reset */
++	c->keepalive_expected = 1;
++	c->print_ack_seq = 0;
 +	bcm63268_fap_setup_mmu_regs(c->ctrl, (u32)c->code_dma,
 +				    c->align_mask, boot_addr);
 +	bcm63268_fap_irq_init_regs(c->ctrl);
@@ -1240,13 +1297,22 @@ index 0000000000..30cd42f4c9
 +	return 0;
 +}
 +
-+static void bcm_fap_fw_cb(const struct firmware *fw, void *ctx)
++static void bcm_fap_fw_work(struct work_struct *work)
 +{
-+	struct bcm_fap_priv *priv = ctx;
++	struct bcm_fap_priv *priv = container_of(work, struct bcm_fap_priv,
++						 fw_work.work);
++	const struct firmware *fw = NULL;
 +	int i, ret;
 +
-+	if (!fw) {
-+		dev_err(priv->dev, "failed to load firmware %s\n", BCM_FAP_FW_NAME);
++	ret = firmware_request_nowarn(&fw, BCM_FAP_FW_NAME, priv->dev);
++	if (ret) {
++		if (++priv->fw_retries < 30) {
++			schedule_delayed_work(&priv->fw_work,
++					      msecs_to_jiffies(1000));
++			return;
++		}
++		dev_err(priv->dev, "failed to load firmware %s after %d tries (%d)\n",
++			BCM_FAP_FW_NAME, priv->fw_retries, ret);
 +		return;
 +	}
 +
@@ -1432,17 +1498,11 @@ index 0000000000..30cd42f4c9
 +	debugfs_create_file("status", 0444, priv->dbg_dir, priv,
 +			    &bcm_fap_dbg_status_fops);
 +
-+	ret = request_firmware_nowait(THIS_MODULE, true, BCM_FAP_FW_NAME,
-+				      dev, GFP_KERNEL, priv, bcm_fap_fw_cb);
-+	if (ret) {
-+		dev_err(dev, "request_firmware_nowait failed: %d\n", ret);
-+		goto err_dbg;
-+	}
++	INIT_DELAYED_WORK(&priv->fw_work, bcm_fap_fw_work);
++	schedule_delayed_work(&priv->fw_work, msecs_to_jiffies(1000));
 +
 +	return 0;
 +
-+err_dbg:
-+	debugfs_remove_recursive(priv->dbg_dir);
 +err_bpm:
 +	g_fap = NULL;
 +	dma_free_coherent(dev, BCM_FAP_BPM_NUM_BUFS * BCM_FAP_BPM_BUF_SIZE,
@@ -1462,6 +1522,7 @@ index 0000000000..30cd42f4c9
 +	struct bcm_fap_priv *priv = platform_get_drvdata(pdev);
 +	int i;
 +
++	cancel_delayed_work_sync(&priv->fw_work);
 +	priv->ready = false;
 +	g_fap = NULL;
 +	debugfs_remove_recursive(priv->dbg_dir);
@@ -1518,10 +1579,10 @@ index 0000000000..30cd42f4c9
 +MODULE_LICENSE("GPL v2");
 diff --git a/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.h b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.h
 new file mode 100644
-index 0000000000..5380ef39e2
+index 0000000000..16e9379f10
 --- /dev/null
 +++ b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm63268-fap.h
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,307 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * Broadcom BCM63168 / BCM63268 Forwarding Assist Processor (FAP) driver
@@ -1590,13 +1651,18 @@ index 0000000000..5380ef39e2
 +#define FAP_DQM_FAP2HOST_HOSTIF_Q	30
 +#define FAP_DQM_HOST2FAP_HOSTIF_Q	31
 +
-+/* Mailbox message IDs (upper 16 bits of FAP_CTRL_GP_OUT) */
++/* Mailbox message IDs (upper 16 bits of FAP_CTRL_GP_OUT, fap4ke_mailBox.h) */
 +#define FAP_MBOX_MSG_SUCCESS		0
 +#define FAP_MBOX_MSG_ERROR		1
-+#define FAP_MBOX_MSG_PRINT		5
++#define FAP_MBOX_MSG_PRINT		2
++#define FAP_MBOX_MSG_LOG_ASSERT		3
++#define FAP_MBOX_MSG_LOG_ERROR		4
++#define FAP_MBOX_MSG_LOG_NOTICE		5
 +#define FAP_MBOX_MSG_LOG_INFO		6
 +#define FAP_MBOX_MSG_LOG_DEBUG		7
 +#define FAP_MBOX_MSG_KEEP_ALIVE		8
++#define FAP_MBOX_MSG_WORD_HI		9
++#define FAP_MBOX_MSG_WORD_LO		10
 +#define FAP_MBOX_MSG_KEEP_ALIVE_ECHO	0x00010000U
 +
 +/* Host -> 4Ke message types on DQM Q31 (exact 0..23 wire enum from bcmfap.ko) */
@@ -1790,6 +1856,8 @@ index 0000000000..5380ef39e2
 +				   const u8 *cmdlist, const u8 *csumlist,
 +				   bool has_csum);
 +bool bcm63268_fap_is_ready(void);
++u32 bcm63268_fap_bpm_alloc(void);
++void bcm63268_fap_bpm_free(u32 buf_kseg0);
 +void bcm63268_fap_xmit_msg(u32 fap_idx, u32 msg_type, u32 w0, u32 w1, u32 w2);
 +bool bcm63268_fap_dqm_rx_avail(u32 fap_idx, u32 q);
 +void bcm63268_fap_dqm_recv(u32 fap_idx, u32 q, u32 *words, int n);
@@ -1802,6 +1870,8 @@ index 0000000000..5380ef39e2
 +			     struct flow_block_offload *f);
 +#else
 +static inline bool bcm63268_fap_is_ready(void) { return false; }
++static inline u32 bcm63268_fap_bpm_alloc(void) { return 0; }
++static inline void bcm63268_fap_bpm_free(u32 buf_kseg0) {}
 +static inline void bcm63268_fap_xmit_msg(u32 fap_idx, u32 msg_type,
 +					 u32 w0, u32 w1, u32 w2) {}
 +static inline bool bcm63268_fap_dqm_rx_avail(u32 fap_idx, u32 q) { return false; }
@@ -1821,7 +1891,7 @@ index 0000000000..5380ef39e2
 +
 +#endif /* _BCM63268_FAP_H */
 diff --git a/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm6368-enetsw.c b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm6368-enetsw.c
-index 0c443c845f..0eae93083b 100644
+index 0c443c845f..4b907e593c 100644
 --- a/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm6368-enetsw.c
 +++ b/target/linux/bmips/files/drivers/net/ethernet/broadcom/bcm6368-enetsw.c
 @@ -21,6 +21,12 @@
@@ -2030,7 +2100,24 @@ index 0c443c845f..0eae93083b 100644
  	desc = &priv->tx_desc_cpu[priv->tx_curr_desc];
  	priv->tx_skb[priv->tx_curr_desc] = skb;
  	desc->address = p;
-@@ -799,6 +970,46 @@ static int bcm6368_enetsw_open(struct net_device *ndev)
+@@ -762,10 +933,12 @@ static int bcm6368_enetsw_open(struct net_device *ndev)
+ 	dma_writel(priv, DMA_BUFALLOC_FORCE_MASK | 0,
+ 		   DMA_BUFALLOC_REG(priv->rx_chan));
+ 
+-	if (bcm6368_enetsw_refill_rx(ndev, false)) {
+-		dev_err(dev, "cannot allocate rx buffer queue\n");
+-		ret = -ENOMEM;
+-		goto out;
++	if (!(fap_enet && bcm63268_fap_is_ready())) {
++		if (bcm6368_enetsw_refill_rx(ndev, false)) {
++			dev_err(dev, "cannot allocate rx buffer queue\n");
++			ret = -ENOMEM;
++			goto out;
++		}
+ 	}
+ 
+ 	/* write rx & tx ring addresses */
+@@ -799,6 +972,66 @@ static int bcm6368_enetsw_open(struct net_device *ndev)
  	 */
  	wmb();
  	dma_writel(priv, DMA_CFG_EN_MASK, DMA_CFG_REG);
@@ -2058,6 +2145,26 @@ index 0c443c845f..0eae93083b 100644
 +		bcm63268_fap_xmit_msg(1, FAP_MSG_DRV_ENET_INIT,
 +				      FAPMSG_CMD_INIT_EXTSW, 6, 0);
 +
++		/* Feed RX ring with BPM pool buffers via DQM Q16 */
++		for (i = 0; i < priv->rx_ring_size; i++) {
++			u32 buf = bcm63268_fap_bpm_alloc();
++			u32 free_msg[2];
++			int tries = 10000;
++
++			if (!buf)
++				break;
++			free_msg[0] = 0;
++			free_msg[1] = buf;
++			while (!bcm63268_fap_dqm_tx_avail(0, FAP_DQM_HOST2FAP_ETH_FREE_RX) &&
++			       --tries)
++				cpu_relax();
++			if (tries)
++				bcm63268_fap_dqm_xmit(0, FAP_DQM_HOST2FAP_ETH_FREE_RX,
++						      free_msg, 2);
++			else
++				bcm63268_fap_bpm_free(buf);
++		}
++
 +		napi_enable(&priv->napi);
 +		bcm63268_fap_dqm_clear_irq(0, qmask);
 +		bcm63268_fap_dqm_enable_irq(0, qmask);
@@ -2077,7 +2184,7 @@ index 0c443c845f..0eae93083b 100644
  	dmac_writel(priv, DMAC_CHANCFG_EN_MASK,
  		    DMAC_CHANCFG_REG, priv->rx_chan);
  
-@@ -868,6 +1079,19 @@ static int bcm6368_enetsw_stop(struct net_device *ndev)
+@@ -868,6 +1101,19 @@ static int bcm6368_enetsw_stop(struct net_device *ndev)
  	napi_disable(&priv->napi);
  	timer_delete_sync(&priv->rx_timeout);
  
@@ -2097,7 +2204,7 @@ index 0c443c845f..0eae93083b 100644
  	/* mask all interrupts */
  	dmac_writel(priv, 0, DMAC_IRMASK_REG, priv->rx_chan);
  	dmac_writel(priv, 0, DMAC_IRMASK_REG, priv->tx_chan);
-@@ -909,10 +1133,22 @@ static int bcm6368_enetsw_stop(struct net_device *ndev)
+@@ -909,10 +1155,22 @@ static int bcm6368_enetsw_stop(struct net_device *ndev)
  	return 0;
  }
  
@@ -2120,7 +2227,7 @@ index 0c443c845f..0eae93083b 100644
  };
  
  static int bcm6368_enetsw_probe(struct platform_device *pdev)
-@@ -981,6 +1217,8 @@ static int bcm6368_enetsw_probe(struct platform_device *pdev)
+@@ -981,6 +1239,8 @@ static int bcm6368_enetsw_probe(struct platform_device *pdev)
  
  	res = platform_get_resource_byname(pdev, IORESOURCE_MEM,
  					   "dma-channels");
