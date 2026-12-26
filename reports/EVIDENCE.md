@@ -3,12 +3,12 @@
 Sinh tự động bởi `tools/proof.py` ngày 26/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `02aa76a5c67ec9911ac3e36b1f3e8b9df5a747fff274402758036ba0687d028a`
+- file nạp: `62b5672c60cfdca2c4c4399e87deb2fc790a28ae9bc227356038a4bb01a93597`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
-- vmlinux: `9540244f8b666236c0e2df88e778383f21d57004f84716dbd99ebf740ab72ea5`
+- vmlinux: `a82a322e50f486c7ba500f6e4360e6a72f381934bbea5fed0c395ee4d41a7d17`
 - CFE block 0 của máy: `ee3a826464b565cfa657a54350ccb021f6853f5a6062fa9b01a41003018650e2`
 
-Kết quả: 43 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 44 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -26,6 +26,7 @@ Kết quả: 43 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887142 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
 | T3 | T3.6 | Sau khi OpenWrt ghi vào UBI, bật lại vẫn boot đúng bank đó (CFE block 0 của máy 0x806084a8) | **PASS** | tag+220 = CRC rootfs, kiểm trên rootfsLen byte mỗi lần boot | gốc không ghi vào vùng này | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887142 byte đúng; bật hai lần cùng ba… | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
 | T3 | T3.7 | Chính bootloader của máy boot được bank đã bị OpenWrt ghi, không xoá gì (CFE block 0 dump từ máy) | **PASS** | CFE 0x80608214 | xoá khối tag khi CRC rootfs sai | vào kernel: True, đúng kernel: True, lỗi: [], khối bị xoá: [] | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
+| T3 | T3.8 | Kernel chạy từ bank 2 thì khoá bank đó, chạy từ bank 1 thì không (dump máy thật: khối UBI ở bank 2 bị xoá mà không được ghi lại) | **PASS** | trình nạp của máy ghi lần lượt hai bank | (phân vùng, ở bank 2, chỉ đọc) | {19: [('ubi', False, False), ('kernel', False, False), ('firmware', False, False)], 21: [… | ✔ kernel không đặt cờ chỉ đọc |
 | T3 | T3.2 | Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được (mã GPL Zyxel, kernel gốc) | **PASS** | thứ tự ghi tag rồi thân | 366 thao tác NAND | 12/12 lần cứu được bằng cách nạp lại | ✔ trình ghi xóa block 0 |
 | T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 11887142 byte đúng | ✔ toàn bộ bank 2 hỏng |
 | T3 | T3.4 | Cứu máy: từ OpenWrt ở cả hai bank, nạp .bin gốc là về firmware Zyxel (E8) | **PASS** | vmlinux gốc | entry 0x8035c520 | entry 0x8035c520, khớp: True | ✔ file cứu máy hỏng 1 byte |

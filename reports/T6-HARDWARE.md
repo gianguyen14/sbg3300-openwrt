@@ -124,3 +124,18 @@ Chủ máy nạp beta8 và gửi kết quả từ router.
 
 Đây là tốc độ liên kết của một lần đọc, chưa phải thông lượng. Chưa đo iperf3,
 tầm sóng, độ ổn định khi chạy lâu; chưa thử lần bật lại.
+
+## 26/12/2026: lặp khởi động sau `reboot`
+
+Chủ máy reboot khi đang chạy beta8 và máy lặp khoảng 30 giây một vòng, rút nguồn
+cũng không hết. Sau đó nạp beta7 và gửi dump flash.
+
+- beta7 nằm ở bank 1, beta8 ở bank 2. Chạy trình ghi flash của chính bootloader
+  trong giả lập cho đúng thứ tự đó và ghi đủ mọi khối.
+- So với dump, bank 2 thiếu đúng 7 khối UBI (cả hai khối bảng volume và 5 khối
+  trống), trong khi không có dữ liệu nào Linux ghi ở bank này.
+- Suy ra: khi chạy ở bank 2, lệnh xoá có tác dụng còn lệnh ghi không tới flash.
+  Chưa đo trực tiếp và chưa biết vì sao.
+
+beta9 đặt các phân vùng của bank 2 là chỉ đọc khi chạy từ đó (T3.8). Chưa thử
+trên máy thật.
