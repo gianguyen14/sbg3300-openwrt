@@ -47,10 +47,20 @@ function run(cmd) {
 	return { code, out: clean(length(out) > 6000 ? "[...]" + substr(out, -6000) : out) };
 }
 
-// body null thì gửi GET. Trả về object JSON hoặc { failed: lý do }. Header để trong argv: chỉ root trên máy này thấy.
+const HTTP_ERRORS = {
+	"400": "sai API key hoặc yêu cầu không hợp lệ",
+	"401": "sai API key",
+	"402": "tài khoản hết tiền",
+	"403": "API key không có quyền, hoặc nơi này không hỗ trợ nước của bạn",
+	"404": "sai tên model hoặc sai địa chỉ API",
+	"413": "nội dung gửi quá dài",
+	"429": "hết lượt hoặc gọi quá nhanh, đợi rồi thử lại",
+};
+
+// body null thì gửi GET. Trả về object JSON hoặc { failed: lý do, http: mã }. Header để trong argv: chỉ root trên máy này thấy.
 function request(url, headers, body, timeout) {
 	let tmp = `${DIR}/req.${split(readfile("/proc/self/stat"), " ")[0]}`;
-	let cmd = `uclient-fetch -q -T ${timeout} -O ${tmp}.out`;
+	let cmd = `uclient-fetch -T ${timeout} -O ${tmp}.out`;
 	if (body) {
 		writefile(tmp, sprintf("%J", body));
 		cmd += ` --post-file=${tmp}`;
@@ -61,8 +71,12 @@ function request(url, headers, body, timeout) {
 	let text = readfile(`${tmp}.out`);
 	unlink(tmp);
 	unlink(`${tmp}.out`);
-	if (r.code != 0)
-		return { failed: trim(r.out) || `mã ${r.code}` };
+	if (r.code != 0) {
+		let http = match(r.out, /HTTP error ([0-9]+)/)?.[1];
+		if (http)
+			return { http: +http, failed: `${HTTP_ERRORS[http] ?? (+http >= 500 ? "máy chủ đang lỗi" : "máy chủ từ chối")} (HTTP ${http})` };
+		return { failed: `không kết nối được: ${trim(split(trim(r.out), "\n")[-1])} (mã ${r.code})` };
+	}
 	try {
 		return json(text);
 	} catch (e) {
@@ -464,7 +478,18 @@ const custom = {
 	})),
 
 	check: function() {
-		return this.post({ messages: [ { role: "user", content: "Trả lời đúng một chữ: ok" } ] }, 12).failed;
+		let r = this.post({ messages: [ { role: "user", content: "Trả lời đúng một chữ: ok" } ] }, 12);
+		if (!r.failed || !r.http)
+			return r.failed;
+		// xem danh sách model để biết sai key hay sai tên model
+		let list = request(`${rtrim(conf.base_url, "/")}/models`,
+			conf.api_key ? [ `Authorization: Bearer ${conf.api_key}` ] : [], null, 6);
+		if (type(list.data) != "array")
+			return r.failed;
+		let names = map(list.data, (m) => replace(`${m.id}`, /^models\//, ""));
+		if (replace(this.model, /^models\//, "") in names)
+			return `key đúng, có model ${this.model}, nhưng ${r.failed}`;
+		return `key đúng nhưng không có model "${this.model}". Có: ${join(", ", slice(names, 0, 15))}`;
 	},
 };
 
@@ -476,7 +501,7 @@ function ask(messages) {
 		system(`sleep ${delay}`);
 		r = api.send(messages);
 		// 4xx (trừ 429) thử lại cũng vậy
-		if (!r.failed || match(r.failed, /error 4(0|1)[0-9]/))
+		if (!r.failed || (r.http >= 400 && r.http < 500 && r.http != 429))
 			break;
 	}
 	return r;
