@@ -101,13 +101,31 @@ return view.extend({
 			return (!v || /^-?[0-9]+$/.test(v)) ? true : 'Chat ID là một số';
 		};
 
-		o = s.taboption('agent', form.Value, 'api_key', 'Claude API key',
-			'Để trống thì không có trợ lý. Mỗi câu hỏi tính tiền theo tài khoản của key này.');
-		o.password = true;
-		o = s.taboption('agent', form.Value, 'model', 'Model');
-		o.value('claude-opus-5-6');
-		o.value('claude-sonnet-5-6');
+		o = s.taboption('agent', form.ListValue, 'provider', 'Dùng AI của');
+		o.value('custom', 'Tự chọn (API kiểu OpenAI)');
+		o.value('claude', 'Claude');
+		o.default = 'custom';
+		o = s.taboption('agent', form.Value, 'base_url', 'Địa chỉ API',
+			'Chọn sẵn hoặc tự điền. Với Ollama, thay bằng địa chỉ máy tính đang chạy nó.');
+		o.value('https://generativelanguage.googleapis.com/v1beta/openai', 'Google Gemini');
+		o.value('https://api.groq.com/openai/v1', 'Groq');
+		o.value('https://openrouter.ai/api/v1', 'OpenRouter');
+		o.value('http://192.168.10.100:11434/v1', 'Ollama trong nhà');
+		o.depends('provider', 'custom');
+		o.validate = function(id, v) {
+			return (!v || /^https?:\/\/[^\s]+$/.test(v)) ? true : 'Địa chỉ bắt đầu bằng http:// hoặc https://';
+		};
+		o = s.taboption('agent', form.Value, 'custom_model', 'Tên model',
+			'Chép đúng tên từ trang của nhà cung cấp. Model phải hỗ trợ gọi công cụ (tool calling). Để trống thì không có trợ lý.');
+		o.depends('provider', 'custom');
+		o = s.taboption('agent', form.ListValue, 'model', 'Model');
+		o.value('claude-haiku-5-5', 'Haiku 5.5 (rẻ nhất)');
+		o.value('claude-sonnet-5-6', 'Sonnet 5.6');
+		o.value('claude-opus-5-6', 'Opus 5.6 (giỏi nhất, đắt nhất)');
 		o.default = 'claude-opus-5-6';
+		o.depends('provider', 'claude');
+		o = s.taboption('agent', form.Value, 'api_key', 'API key', 'Ollama trong nhà thì để trống.');
+		o.password = true;
 		o = s.taboption('agent', form.Flag, 'confirm', 'Hỏi trước khi chạy lệnh',
 			'Trợ lý gửi từng lệnh qua Telegram và chỉ chạy khi bạn trả lời ok. Tắt đi thì nó có toàn quyền trên cả hai router mà không hỏi.');
 		o.default = '1';
@@ -135,7 +153,7 @@ return view.extend({
 			]);
 		});
 		button(tools, '_check', 'Kiểm tra', 'Gửi tin thử và kiểm tra', 'check', function(r) {
-			dialog('Kiểm tra', [ [ 'Telegram', r.telegram ], [ 'Claude API', r.api ], [ 'SSH tới GW040-NS', r.gateway ] ]
+			dialog('Kiểm tra', [ [ 'Telegram', r.telegram ], [ 'AI', r.api ], [ 'SSH tới GW040-NS', r.gateway ] ]
 				.map(function(x) { return E('p', {}, [ x[0] + ': ' + x[1] ]); }));
 		});
 

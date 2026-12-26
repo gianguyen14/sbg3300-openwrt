@@ -1,9 +1,9 @@
 # Bảng minh chứng
 
-Sinh tự động bởi `tools/proof.py` ngày 26/12/2026. Không sửa tay.
+Sinh tự động bởi `tools/proof.py` ngày 27/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `af810f0b6ae6f5a00ce1615cb321dce0c2548fce5559f93d71d4cb4485c4cc95`
+- file nạp: `70d1ded6d58e6c7c337d76f36aeee2198cc2728bf87fa26840b11875a281eaed`
 - DTB: `f7a42ede7941f201fc023af1940aa6b5ff38c10a5f4413f5766a015f01760ea3`
 - vmlinux: `3cef3df8020643614e65cff2928b2f9a16bc97b0077620daacddb4429cdbdf75`
 - CFE block 0 của máy: `ee3a826464b565cfa657a54350ccb021f6853f5a6062fa9b01a41003018650e2`

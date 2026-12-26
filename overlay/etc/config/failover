@@ -6,7 +6,10 @@ config failover 'main'
 	# Telegram: để trống thì không báo
 	option telegram_token ''
 	option telegram_chat ''
-	# Claude API: để trống thì không có agent
+	# Trợ lý. custom: API kiểu OpenAI (Gemini, Groq, OpenRouter, Ollama...); claude: Claude API
+	option provider 'custom'
+	option base_url 'https://generativelanguage.googleapis.com/v1beta/openai'
+	option custom_model ''
 	option api_key ''
 	option model 'claude-opus-5-6'
 	# GW040-NS: để trống thì lấy gateway của wan

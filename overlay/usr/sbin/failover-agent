@@ -315,7 +315,7 @@ if (conf.allow_reboot == "1")
 	};
 
 function call_tool(block) {
-	let tool = tools[block.name], input = block.input ?? {}, r;
+	let tool = tools[block.name], input = type(block.input) == "object" ? block.input : {}, r;
 	let bad = null;
 	for (let k in tool?.input_schema?.required ?? []) {
 		let p = tool.input_schema.properties[k];
@@ -330,10 +330,9 @@ function call_tool(block) {
 		r = tool.run(input);
 	system([ "logger", "-t", "failover", `agent: ${block.name} ${input.what ?? input.command ?? input.seconds ?? ""} -> ${r.code}` ]);
 	return {
-		type: "tool_result",
-		tool_use_id: block.id,
-		content: trim(r.out) || "(không có nội dung)",
-		is_error: r.code != 0,
+		id: block.id,
+		out: trim(r.out) || "(không có nội dung)",
+		failed: r.code != 0,
 	};
 }
 
@@ -349,21 +348,21 @@ Việc theo lịch: thêm vào /etc/crontabs/root một dòng chạy failover-ag
 
 Tin nhắn cuối cùng của bạn được gửi qua Telegram: viết tiếng Việt, ngắn, văn bản thường không định dạng.`;
 
-const api_headers = [ `x-api-key: ${conf.api_key}`, "anthropic-version: 2026-10-21" ];
+// Hai kiểu API. send() trả về { failed } hoặc { reply, text, calls, tokens, stop }:
+// reply là tin nhắn phải nối nguyên vào cuộc trò chuyện, stop là lý do dừng bất thường.
+const claude = {
+	ready: !!conf.api_key,
+	max_tokens: 60000,
+	headers: [ `x-api-key: ${conf.api_key}`, "anthropic-version: 2026-10-21" ],
+	model: conf.model || "claude-opus-5-6",
 
-function ask(messages) {
-	let r;
-	for (let delay in [ 0, 10, 30 ]) {
-		system(`sleep ${delay}`);
-		r = request("https://api.anthropic.com/v1/messages", [
-			"Content-Type: application/json",
-			...api_headers,
-			"anthropic-beta: server-side-fallback-2026-07-01",
-		], {
-			model: conf.model || "claude-opus-5-6",
+	send: function(messages) {
+		// Haiku không có model dự phòng phía máy chủ
+		let fallback = index(this.model, "haiku") < 0;
+		let body = {
+			model: this.model,
 			max_tokens: 16000,
 			output_config: { effort: "medium" },
-			fallbacks: "default",
 			cache_control: { type: "ephemeral" },
 			system: SYSTEM,
 			tools: [
@@ -375,7 +374,107 @@ function ask(messages) {
 				})),
 			],
 			messages,
+		};
+		if (fallback)
+			body.fallbacks = "default";
+		let r = request("https://api.anthropic.com/v1/messages", [
+			"Content-Type: application/json", ...this.headers,
+			...(fallback ? [ "anthropic-beta: server-side-fallback-2026-07-01" ] : []),
+		], body, 300);
+		if (r.failed)
+			return r;
+		let u = r.usage ?? {}, content = r.content ?? [];
+		return {
+			// giữ nguyên mọi khối, kể cả khối suy nghĩ
+			reply: { role: "assistant", content },
+			text: join("", map(filter(content, (b) => b.type == "text"), (b) => b.text)),
+			calls: r.stop_reason == "tool_use" ? filter(content, (b) => b.type == "tool_use") : [],
+			again: r.stop_reason == "pause_turn",
+			stop: r.stop_reason in [ "tool_use", "pause_turn", "end_turn" ] ? null : r.stop_reason,
+			tokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+		};
+	},
+
+	results: (list) => [ { role: "user", content: map(list, (r) => ({
+		type: "tool_result", tool_use_id: r.id, content: r.out, is_error: r.failed,
+	})) } ],
+
+	check: function() {
+		let r = request(`https://api.anthropic.com/v1/models/${this.model}`, this.headers, null, 6);
+		return r.id ? null : r.failed ?? "không rõ";
+	},
+};
+
+// API kiểu OpenAI (chat/completions): Gemini, Groq, OpenRouter, Ollama...
+const custom = {
+	ready: !!(conf.base_url && conf.custom_model),
+	max_tokens: 20000,		// gói miễn phí thường giới hạn token mỗi phút
+	model: conf.custom_model,
+
+	post: function(body, timeout) {
+		let r = request(`${rtrim(conf.base_url ?? "", "/")}/chat/completions`, [
+			"Content-Type: application/json",
+			...(conf.api_key ? [ `Authorization: Bearer ${conf.api_key}` ] : []),
+		], { model: this.model, ...body }, timeout);
+		if (r.failed)
+			return r;
+		return r.choices?.[0]?.message ? r : { failed: substr(r.error?.message ?? "API trả lời lạ", 0, 200) };
+	},
+
+	send: function(messages) {
+		let r = this.post({
+			messages: [ { role: "system", content: SYSTEM }, ...messages ],
+			tools: map(keys(tools), (name) => {
+				// vài nơi không nhận additionalProperties
+				let schema = { ...tools[name].input_schema };
+				delete schema.additionalProperties;
+				return { type: "function", function: {
+					name,
+					description: tools[name].description,
+					parameters: schema,
+				} };
+			}),
 		}, 300);
+		if (r.failed)
+			return r;
+		let m = r.choices[0].message, calls = m.tool_calls ?? [];
+		let reply = { role: "assistant", content: m.content ?? "" };
+		for (let i = 0; i < length(calls); i++)
+			calls[i].id = calls[i].id || `call_${time()}_${i}`;
+		if (length(calls))
+			reply.tool_calls = calls;		// nguyên vẹn: Gemini gắn chữ ký vào đây
+		let why = r.choices[0].finish_reason;
+		return {
+			reply,
+			text: m.content ?? "",
+			calls: map(calls, (c) => {
+				let input = null;
+				try { input = json(c.function.arguments || "{}"); } catch (e) {}
+				if (type(input) != "object" || !c.function.arguments)
+					c.function.arguments = "{}";	// gửi lại JSON hỏng thì API từ chối cả cuộc trò chuyện
+				return { id: c.id, name: c.function.name, input };
+			}),
+			stop: !length(calls) && why in [ "length", "content_filter" ] ? why : null,
+			tokens: r.usage?.prompt_tokens ?? 0,
+		};
+	},
+
+	results: (list) => map(list, (r) => ({
+		role: "tool", tool_call_id: r.id, content: r.failed ? `Lỗi: ${r.out}` : r.out,
+	})),
+
+	check: function() {
+		return this.post({ messages: [ { role: "user", content: "Trả lời đúng một chữ: ok" } ] }, 12).failed;
+	},
+};
+
+const api = conf.provider == "custom" ? custom : claude;
+
+function ask(messages) {
+	let r;
+	for (let delay in [ 0, 15, 60 ]) {
+		system(`sleep ${delay}`);
+		r = api.send(messages);
 		// 4xx (trừ 429) thử lại cũng vậy
 		if (!r.failed || match(r.failed, /error 4(0|1)[0-9]/))
 			break;
@@ -400,18 +499,16 @@ function work(text) {
 			messages = [];
 			return say(`Agent không gọi được API: ${substr(r.failed, 0, 200)}`);
 		}
-		if (!(r.stop_reason in [ "tool_use", "pause_turn", "end_turn" ])) {
+		if (r.stop) {
 			messages = [];
-			return say(`Agent dừng giữa chừng (${r.stop_reason}).`);
+			return say(`Agent dừng giữa chừng (${r.stop}).`);
 		}
-		// giữ nguyên mọi khối, kể cả khối suy nghĩ
-		push(messages, { role: "assistant", content: r.content });
-		if (r.stop_reason == "tool_use")
-			push(messages, { role: "user", content: map(filter(r.content, (b) => b.type == "tool_use"), call_tool) });
-		if (r.stop_reason == "end_turn") {
-			say(trim(join("", map(filter(r.content, (b) => b.type == "text"), (b) => b.text))) || "Xong.");
-			let u = r.usage ?? {};
-			if ((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) > 60000)
+		push(messages, r.reply);
+		if (length(r.calls)) {
+			push(messages, ...api.results(map(r.calls, call_tool)));
+		} else if (!r.again) {
+			say(trim(r.text) || "Xong.");
+			if (r.tokens > api.max_tokens)
 				messages = [];
 			return;
 		}
@@ -421,7 +518,7 @@ function work(text) {
 }
 
 function serve() {
-	if (!conf.api_key)
+	if (!api.ready)
 		return;
 	let handled = null;
 	while (true) {
@@ -487,11 +584,11 @@ function key() {
 }
 
 function check() {
-	let api = conf.api_key ? request(`https://api.anthropic.com/v1/models/${conf.model || "claude-opus-5-6"}`, api_headers, null, 6) : null;
+	let error = api.ready ? api.check() : null;
 	let gw = ssh("cat /etc/openwrt_release", 6);
 	return {
 		telegram: !has_telegram ? "chưa điền đủ token và chat ID" : telegram("Tin thử từ SBG3300.") ? "đã gửi tin thử" : "không gửi được",
-		api: !api ? "chưa điền key" : api.id ? `dùng được ${api.id}` : `lỗi: ${api.failed ?? "không rõ"}`,
+		api: !api.ready ? "chưa điền đủ" : error ? `lỗi: ${error}` : `dùng được ${api.model}`,
 		gateway: gw.code == 0 ? "vào được" : `không vào được: ${trim(gw.out)}`,
 	};
 }
