@@ -1,4 +1,4 @@
-name: Stock proof T0
+name: Kiểm cú pháp tools
 on:
   push:
     paths: ["tools/**", ".github/workflows/stock-proof.yml"]
@@ -6,23 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  t0:
+  syntax:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: pip install --user unicorn pyelftools
-      - run: python3 tools/proof.py --level T0
-      - name: Nạp và boot chính firmware gốc trên mô hình bootloader
-        # T2 kiểm ảnh OpenWrt nên không chạy được trên file gốc
-        run: |
-          PYTHONPATH=tools python3 -c '
-          from types import SimpleNamespace
-          from stockproof.stock import Stock
-          from stockproof.checks_image import installed
-          s = Stock()
-          installed(SimpleNamespace(stock=s, stock_bytes=s.data))
-          print("firmware gốc: nạp và boot được")
-          '
+      # Bộ test cần firmware gốc của Zyxel, không nằm trong Git: chạy tại máy
+      # bằng tools/proof.py.
+      - run: python3 -m compileall -q tools
+      - run: bash -n tools/*.sh
