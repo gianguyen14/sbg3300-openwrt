@@ -10,6 +10,20 @@ còn đang kiểm tra.
 > Máy đang chạy bản cũ đó thì **đừng sysupgrade**: sysupgrade không ghi lại khối
 > tag, lỗi vẫn còn. Nạp `sbg3300-openwrt-recovery.bin` qua trang trắng.
 
+## Bank 1 và bank 2
+
+Mỗi lần nạp qua trang trắng ghi vào bank còn lại. Trên máy thử, khi OpenWrt chạy
+ở **bank 2** thì các khối UBI nó xoá bị trống luôn, gồm cả bảng volume, và lần
+bật sau máy lặp. Nguyên nhân Linux ghi không tới flash ở bank này chưa rõ. Trước
+beta9 (beta7, beta8) đều bị.
+
+Xem đang ở bank nào: `dmesg | grep mstc`. Với `image sequence A and B`, B lớn hơn
+A là bank 2.
+
+Từ beta9, khi chạy ở bank 2 firmware giữ bank đó **chỉ đọc**: cài đặt không được
+lưu qua lần khởi động lại và `sysupgrade` bị từ chối. Muốn dùng bình thường, nạp
+`sbg3300-openwrt-recovery.bin` thêm một lần qua trang trắng để sang bank 1.
+
 ## Chọn file
 
 | Đang ở đâu | File nạp |
@@ -24,8 +38,8 @@ file gốc đều không ghi vào đó, nên luôn nạp lại được bằng c
 ## Trước khi nạp
 
 1. Để sẵn file gốc `V1.01(AADY.9)C0.bin` trên máy tính.
-2. Máy có hai bank và mỗi lần nạp ghi vào bank đang không chạy. Nạp OpenWrt lần
-   thứ hai sẽ ghi đè bản Zyxel còn trong máy.
+2. Máy có hai bank và mỗi lần nạp ghi vào bank còn lại. Nạp OpenWrt lần thứ hai
+   sẽ ghi đè bản Zyxel còn trong máy.
 
 ## Nạp
 
