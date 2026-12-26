@@ -3,9 +3,9 @@
 Sinh tự động bởi `tools/proof.py` ngày 26/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `d8b33d89237f25205fb8a172c6d02a0258a8f81d600140ec6e9803a72b42d021`
+- file nạp: `02aa76a5c67ec9911ac3e36b1f3e8b9df5a747fff274402758036ba0687d028a`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
-- vmlinux: `0d160208ddd8e539961567a5136f9f567a5c06b22f5c373befcef32db2d42e1b`
+- vmlinux: `9540244f8b666236c0e2df88e778383f21d57004f84716dbd99ebf740ab72ea5`
 - CFE block 0 của máy: `ee3a826464b565cfa657a54350ccb021f6853f5a6062fa9b01a41003018650e2`
 
 Kết quả: 43 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
