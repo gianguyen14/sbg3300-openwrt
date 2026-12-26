@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Zyxel SBG3300-N000 experimental RAM-only integrated board DTS.
+// The stock Zyxel AADY.9 board table decodes BP_ENET_CONFIG_MDIO
+// (0x8 << 16), external port map 0x1e (ports 1..4).
+// A public *family* boardparms mirror disagrees and says HS-SPI SSB0.
+// Prefer the exact shipped stock firmware, not the generic mirror.
+// PHY0 responds sufficiently for B53 probe to enter switch detection,
+// but pseudo-PHY30 register operation times out on real OpenWrt.
+// Internal switch port 3 / PHY4 WAN is boot-verified on the device.
+// Internal port 6 / external CPU port 8 is a boardparms candidate.
+// LAN physical jack numbering is unverified. RAM-only, not flashable.
 
 #include "bcm63268.dtsi"
 
 / {
-	model = "Zyxel SBG3300-N000 (research-only skeleton)";
+	model = "Zyxel SBG3300-N000 (MDIO diagnosis + WLAN stack candidate)";
 	compatible = "zyxel,sbg3300-n000", "brcm,bcm63168", "brcm,bcm63268";
 
-	/* Do not require or select a serial console for this board. */
 	chosen {
 		bootargs = "";
 		stdout-path = "";
 	};
 };
 
-/* These controllers are directly observed on the stock device. */
 &ehci {
 	status = "okay";
 };
@@ -22,16 +31,95 @@
 	status = "okay";
 };
 
+&usbh {
+	status = "okay";
+};
+
 &pcie {
 	status = "okay";
 };
 
-/* bcm63268.dtsi uses memory@0 reg=<0 0>, allowing BMIPS RAM discovery; keep
- * that behavior instead of hard-coding a base/size from MemTotal. */
-/* NAND controller and geometry are direct stock observations. No partition
- * map is published until the vendor slot/WFI translation is proven exact. */
-&nflash {
+&ethernet {
 	status = "okay";
+};
+
+&switch0 {
+	dsa,member = <0 0>;
+
+	ports {
+		port@3 {
+			reg = <3>;
+			label = "wan";
+			phy-handle = <&phy4>;
+		};
+
+		switch0port6: port@6 {
+			reg = <6>;
+			label = "extsw";
+			phy-mode = "rgmii-id";
+
+			fixed-link {
+				speed = <1000>;
+				full-duplex;
+			};
+		};
+	};
+};
+
+/*
+ * Actual shipped AADY.9 board parameters specify external MDIO management.
+ * No duplicate HS-SPI switch instance is declared.
+ * The b53_mdio kernel diagnostic patch logs PHY0 ID and PHY30
+ * page/op/status before deciding whether the switch is functional.
+ */
+&mdio_ext {
+	switch@1e {
+		compatible = "brcm,bcm53125";
+		reg = <0x1e>;
+
+		dsa,member = <1 0>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@1 {
+				reg = <1>;
+				label = "lan1";
+			};
+
+			port@2 {
+				reg = <2>;
+				label = "lan2";
+			};
+
+			port@3 {
+				reg = <3>;
+				label = "lan3";
+			};
+
+			port@4 {
+				reg = <4>;
+				label = "lan4";
+			};
+
+			port@8 {
+				reg = <8>;
+				phy-mode = "rgmii-id";
+				ethernet = <&switch0port6>;
+
+				fixed-link {
+					speed = <1000>;
+					full-duplex;
+				};
+			};
+		};
+	};
+};
+
+/* NAND remains disabled for RAM-only bring-up. This prevents MTD access. */
+&nflash {
+	status = "disabled";
 
 	nandcs@0 {
 		compatible = "brcm,nandcs";
@@ -44,8 +132,3 @@
 		brcm,nand-oob-sector-size = <64>;
 	};
 };
-
-/*
- * Physical partition offsets remain partially unresolved. Ethernet, DSA, LEDs
- * and buttons are omitted until exact SBG3300 mapping is recovered.
- */

@@ -1,7 +1,6 @@
 # Project status
 
-**Overall: `PARTIAL-PORT` · `OFFLINE-ONLY` · `NOT-FLASHABLE`.** No OpenWrt
-image has been booted on the SBG3300. No flash/factory/sysupgrade image exists.
+**Overall: `PARTIAL-PORT` · `OFFLINE-ONLY` · `NOT-FLASHABLE`.** A separate owner-built OpenWrt 6.18.54 RAM experiment DID boot on hardware with WAN DHCP/SSH, while external BCM53125 failed to register. This repository's ELF remains untested and NOT-FLASHABLE. No approved factory/sysupgrade image exists.
 
 Evidence vocabulary is defined in [docs/EVIDENCE-POLICY.md](docs/EVIDENCE-POLICY.md).
 `PASS` applies only to the stated layer. In particular, a successful build is
@@ -25,12 +24,12 @@ not runtime evidence.
 | NAND image writer / bad-block semantics | INVESTIGATING | Broadcom 4.12L.06B family source strongly corroborates dual slots but is not proven identical to Zyxel’s running writer | No | Exact-source evidence first; device later |
 | Fixed partitions / UBI / sysupgrade | NOT-APPROVED | Boot-critical map and writer semantics incomplete | No | Yes, after offline proof |
 | Factory image / stock wrapper | NOT-CREATED | No exact compatible container or validated handoff | No | Yes, review and later device validation |
-| Ethernet MAC driver | PARTIAL | Upstream bmips support exists; stock board evidence shows `bcm_enet`, `eth3`, `eth4` | Stock only | Yes |
-| BCM53125 driver | UPSTREAM-AVAILABLE | Upstream `b53_spi` has `brcm,bcm53125`; similar board use is only a reference | No | No for source research; yes for silicon/topology/runtime |
-| Switch silicon/topology | UNPROVEN | HS-SPI path and boardparms groups are known; exact switch ID, CPU port, timings, and jack mapping are not | No | Yes |
+| Ethernet MAC driver | PARTIAL / LIVE-WAN-PASS | Separate user-tested 6.18.54 RAM image ran WAN DHCP/SSH via BCM63xx switch port3/PHY4 | Yes, WAN only, different image | Yes for integrated candidate |
+| BCM53125 driver | LIVE-FAIL / MDIO-DIAGNOSTIC-PATCH | Exact AADY.9 board table indicates external MDIO; separate owner image failed b53_mdio_op with probe error -22; Linux 6.18.54 debug patch is untested | Yes, failure only | Yes |
+| Switch silicon/topology | INVESTIGATING | Exact shipped Zyxel AADY.9 table says MDIO (value 8); public same-family source says HS-SPI SSB0. External port mask 0x1e, internal 0x58; uplink/jacks unverified | Partial negative test | Yes |
 | USB | PARTIAL | Stock PCI functions `14e4:6300`; EHCI/OHCI observed | Stock only | Yes for OpenWrt USB runtime |
 | Wi-Fi identity | PASS | PCI `14e4:435f`, subsystem `14e4:0513`, class `0x028000`; stock proprietary `wl` family | Stock only | No for identity |
-| Wi-Fi upstream binding | INVESTIGATING | b43 has a BCM6362/`0x435f` band-classification case, not proof of PCI discovery/binding; calibration location unresolved | No | Yes for radio validation |
+| Wi-Fi upstream binding | INVESTIGATING | Owner's running OpenWrt has no wireless PHY; B43/BCMA packages selected in research build but BCM63168 WLAN host/SPROM not implemented | Yes, absent on owner image | Yes for platform driver + RF |
 | DSL stock ABI inventory | PASS | `adsldd.ko` and `bcmxtmcfg.ko` are MIPS BE, Linux 2.6.30 SMP/preempt; undefined imports counted | Stock only | No |
 | XTM source | PARTIAL | Public Broadcom 4.12L.06B source includes `bcmxtmrt`; depends on missing vendor infrastructure | No | No for porting |
 | XTM Linux 6.18 compile probe | ATTEMPTED / FAIL | Corrected harness reached real incompatibilities: NBuff/recycle, DMA types, removed legacy include/API | No | No |
@@ -38,8 +37,12 @@ not runtime evidence.
 | DSL sync / XTM netdev / OpenWrt PPPoE | NOT-TESTED | Compile work is not line synchronization or data-path evidence | No | Yes |
 | FAP/HNAT | DEFERRED | Vendor FAP/BPM/ingress-QoS observed in stock; portability unknown | No | No for initial software-routing bring-up |
 | Recovery route | UNPROVEN | No exact non-console route proven for this model/revision | No | Yes |
-| Runtime boot / LAN / DSA / Wi-Fi / DSL / PPP | NOT-TESTED | No OpenWrt runtime tests have occurred | No | Yes |
+| Runtime boot / LAN / DSA / Wi-Fi / DSL / PPP | PARTIAL / NEGATIVE RESULTS | Separate RAM image booted, WAN/SSH passed, external switch MDIO failed and lan1-4 absent, Wi-Fi absent; DSL/PPP not evaluated | Yes, different image | Yes |
 | Flash | PROHIBITED | User explicitly requires offline safety gates and no flash in this task | No | Explicit future authorization plus all gates |
+
+## Real-device updates (13 December 2026)
+
+See reports/SBG3300-2026-12-13-HARDWARE-INTEGRATION-AUDIT.md. Original stock firmware analysis takes precedence over contradictory Broadcom family sources. No hardware PASS claim is made for this branch's new kernel/DTS.
 
 ## Exact image/build facts
 
