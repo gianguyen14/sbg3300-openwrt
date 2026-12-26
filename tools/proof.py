@@ -30,7 +30,7 @@ for mod in ("checks_stock", "checks_image", "checks_build", "checks_vm", "checks
 
 DIR_FILES = {"image": "sbg3300-openwrt-recovery.bin",
              "sysupgrade": "sbg3300-openwrt-sysupgrade.bin", "dtb": "board.dtb", "vmlinux": "vmlinux.elf", "bcma": "bcma.ko", "offsets": "offsets.o",
-             "b43": "b43.ko", "b43offsets": "offsets_b43.o",
+             "b43": "b43.ko", "b43offsets": "offsets_b43.o", "nandoffsets": "offsets_nand.o",
              "config": "kernel.config", "rootfs": "rootfs"}
 
 
@@ -49,7 +49,7 @@ def main():
     ap.add_argument("--image", help="file nạp qua trang upload của bootloader")
     ap.add_argument("--dtb")
     ap.add_argument("--cferom", default=os.environ.get("SBG3300_CFEROM"),
-                    help="dump mtd0 của chính máy (T3.7); không đưa vào Git")
+                    help="dump mtd0 của chính máy (T3.7, T3.8); không đưa vào Git")
     ap.add_argument("--vmlinux")
     ap.add_argument("--bcma", help="bcma.ko chưa strip")
     ap.add_argument("--config")
@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--offsets", help="offsets.o của bản build (T5)")
     ap.add_argument("--b43", help="b43.ko chưa strip (T5.6–T5.8)")
     ap.add_argument("--b43offsets", help="offsets_b43.o của bản build (T5.6–T5.8)")
+    ap.add_argument("--nandoffsets", help="offsets_nand.o của bản build (T3.8)")
     ap.add_argument("--qemu", help="qemu-system-mips (T4)")
     ap.add_argument("--malta", help="thư mục chứa kernel.bin và rootfs.tar.gz của target malta/be")
     ap.add_argument("--dir", help="thư mục tools/build-firmware.sh tạo ra; điền sẵn mọi đầu vào")
@@ -85,6 +86,9 @@ def main():
     if a.b43offsets:
         from stockproof.checks_hw import Types
         ctx.b43types = Types(rd(a.b43offsets))
+    if a.nandoffsets:
+        from stockproof.nandinit import offsets
+        ctx.nandtypes = offsets(rd(a.nandoffsets))
     try:
         res = fw.run(ctx, a.level)
     finally:

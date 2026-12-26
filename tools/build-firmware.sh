@@ -67,6 +67,14 @@ cp "$K"/linux-6.*/drivers/bcma/bcma.ko "$OUT/bcma.ko"
 	cmd="${cmd%% -c -o *}"
 	eval "$(sed 's/-Wp,-MMD,[^ ]*//' <<<"$cmd")" -Idrivers/net/dsa/b53 -c -o "$OUT/offsets.o" "$ROOT/tools/stockproof/offsets.c"
 )
+# vị trí trường của driver NAND cho T3.8
+(
+	cd "$K"/linux-6.*/
+	export STAGING_DIR="$TREE/staging_dir" PATH="$(echo "$TREE"/staging_dir/toolchain-mips*/bin):$PATH"
+	cmd="$(sed -n 's/^savedcmd_[^ ]* := //p' drivers/mtd/nand/raw/brcmnand/.brcmnand.o.cmd)"
+	cmd="${cmd%% -c -o *}"
+	eval "$(sed 's/-Wp,-MMD,[^ ]*//' <<<"$cmd")" -Idrivers/mtd/nand/raw/brcmnand -c -o "$OUT/offsets_nand.o" "$ROOT/tools/stockproof/offsets_nand.c"
+)
 # b43.ko chưa strip và vị trí trường của nó cho T5.6–T5.8
 B43="$(echo "$K"/mac80211-regular/backports-*/drivers/net/wireless/broadcom/b43)"
 cp "$B43/b43.ko" "$OUT/b43.ko"

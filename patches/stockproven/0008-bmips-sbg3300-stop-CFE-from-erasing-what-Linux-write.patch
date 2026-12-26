@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 22:49:11 +0700
+Subject: [PATCH] bmips: sbg3300: stop CFE from erasing what Linux writes
+
+CFE erases on every boot each NAND block without a JFFS2 clean marker in
+the spare area of its first page. Linux never wrote one, so UBI was wiped
+on reboot and the next boot could not mount the rootfs. Write the marker
+with the first page of each block.
+---
+ .../bmips/dts/bcm63168-zyxel-sbg3300-n000.dts |  1 +
+ ...-mtd-brcmnand-write-CFE-clean-marker.patch | 75 +++++++++++++++++++
+ 2 files changed, 76 insertions(+)
+ create mode 100644 target/linux/bmips/patches-6.18/902-mtd-brcmnand-write-CFE-clean-marker.patch
+
+diff --git a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
+index ceab4fd3a6..969c36c20a 100644
+--- a/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
++++ b/target/linux/bmips/dts/bcm63168-zyxel-sbg3300-n000.dts
+@@ -228,6 +228,7 @@
+ 		nand-ecc-step-size = <512>;
+ 		nand-ecc-strength = <15>;
+ 		nand-on-flash-bbt;
++		brcm,cfe-cleanmarker;
+ 		brcm,nand-oob-sector-size = <64>;
+ 
+ 		#address-cells = <1>;
+diff --git a/target/linux/bmips/patches-6.18/902-mtd-brcmnand-write-CFE-clean-marker.patch b/target/linux/bmips/patches-6.18/902-mtd-brcmnand-write-CFE-clean-marker.patch
+new file mode 100644
+index 0000000000..2c4ac82ae0
+--- /dev/null
++++ b/target/linux/bmips/patches-6.18/902-mtd-brcmnand-write-CFE-clean-marker.patch
+@@ -0,0 +1,75 @@
++From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
++Subject: mtd: brcmnand: write the clean marker CFE expects
++
++The CFE in the Zyxel SBG3300 scans the whole NAND on every boot and erases
++each block whose first page has no JFFS2 clean marker in the spare area.
++Everything Linux wrote, UBI included, was gone after a reboot.
++
++Write the marker along with the first page of a block when the flash node
++has brcm,cfe-cleanmarker.
++---
++--- a/drivers/mtd/nand/raw/brcmnand/brcmnand.c	2026-12-26 22:48:54.543382211 +0700
+++++ b/drivers/mtd/nand/raw/brcmnand/brcmnand.c	2026-12-26 22:49:11.422207243 +0700
++@@ -344,6 +344,7 @@
++ 
++ 	struct brcmnand_cfg	hwcfg;
++ 	struct brcmnand_controller *ctrl;
+++	bool			cfe_cleanmarker;
++ };
++ 
++ enum brcmnand_reg {
++@@ -2330,6 +2331,21 @@
++ 	return 0;
++ }
++ 
+++/*
+++ * Some CFE bootloaders erase, on every boot, each block that lacks a JFFS2
+++ * clean marker in the spare area of its first page. Lay the marker out as CFE
+++ * does for 2 KiB pages with Hamming ECC: around the bad block and ECC bytes.
+++ */
+++static void brcmnand_add_cfe_cleanmarker(u8 *oob)
+++{
+++	static const u8 pos[] = { 2, 3, 4, 5, 9, 10, 11, 12 };
+++	static const u8 marker[] = { 0x19, 0x85, 0x20, 0x03, 0, 0, 0, 8 };
+++	int i;
+++
+++	for (i = 0; i < ARRAY_SIZE(pos); i++)
+++		oob[pos[i]] = marker[i];
+++}
+++
++ static int brcmnand_write(struct mtd_info *mtd, struct nand_chip *chip,
++ 			  u64 addr, const u32 *buf, u8 *oob)
++ {
++@@ -2337,9 +2353,19 @@
++ 	struct brcmnand_controller *ctrl = host->ctrl;
++ 	unsigned int i, j, trans = mtd->writesize >> FC_SHIFT;
++ 	int status, ret = 0;
+++	u8 marked_oob[64];
++ 
++ 	dev_dbg(ctrl->dev, "write %llx <- %p\n", (unsigned long long)addr, buf);
++ 
+++	if (host->cfe_cleanmarker && buf && !(addr & (mtd->erasesize - 1))) {
+++		if (oob)
+++			memcpy(marked_oob, oob, sizeof(marked_oob));
+++		else
+++			memset(marked_oob, 0xff, sizeof(marked_oob));
+++		brcmnand_add_cfe_cleanmarker(marked_oob);
+++		oob = marked_oob;
+++	}
+++
++ 	if (unlikely((unsigned long)buf & 0x03)) {
++ 		dev_warn(ctrl->dev, "unaligned buffer: %p\n", buf);
++ 		buf = (u32 *)((unsigned long)buf & ~0x03);
++@@ -3067,6 +3093,12 @@
++ 	if (is_hamming_ecc(host->ctrl, &host->hwcfg)) {
++ 		chip->ecc.write_oob = brcmnand_write_oob_raw;
++ 		chip->ecc.read_oob = brcmnand_read_oob_raw;
+++
+++		/* nand_scan() may write the bad block table, so set this here */
+++		host->cfe_cleanmarker =
+++			mtd->writesize == 2048 && mtd->oobsize == 64 &&
+++			of_property_read_bool(nand_get_flash_node(chip),
+++					      "brcm,cfe-cleanmarker");
++ 	}
++ 
++ 	return ret;
+-- 
+2.47.3
+

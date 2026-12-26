@@ -139,3 +139,15 @@ cũng không hết. Sau đó nạp beta7 và gửi dump flash.
 
 beta9 đặt các phân vùng của bank 2 là chỉ đọc khi chạy từ đó (T3.8). Chưa thử
 trên máy thật.
+
+## 26/12/2026: nguyên nhân lặp khởi động và bản sửa
+
+Suy luận "chỉ hỏng ở bank 2" ở mục trên là sai. Chủ máy chạy một bản ghi log và gửi kết quả:
+
+- Máy ở bank 1 (`image sequence 26 and 25`), Wi-Fi chưa bật, vẫn lặp ngay lần reboot đầu.
+- `Bad block table not found`: bảng khối hỏng Linux ghi ở các lần chạy trước cũng mất.
+
+Nguyên nhân: bootloader xoá mọi khối thiếu dấu JFFS2 mỗi lần bật
+([chi tiết](../docs/BOOTLOADER.md#bootloader-xoá-khối-không-có-dấu)). Chủ máy nạp bản sửa
+(chính là file của beta10), reboot, máy lên bình thường. Chưa thử reboot nhiều lần liên tiếp,
+rút điện và `sysupgrade`.

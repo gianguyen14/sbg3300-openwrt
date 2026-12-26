@@ -3,26 +3,20 @@
 Bản này đã chạy trên một máy thật: boot, SSH qua LAN và Wi-Fi (từ beta4). WAN và LAN 2–4
 còn đang kiểm tra.
 
-> **Không dùng beta1–beta6.** Các bản đó boot được một lần, lần bật sau
+> **Không dùng beta1–beta9.** beta7–beta9 lặp khởi động sau khi reboot. beta1–beta6 boot được một lần, lần bật sau
 > bootloader xoá tag của bank ([chi tiết](BOOTLOADER.md)). Trang trắng vẫn vào
 > được để nạp bản mới hoặc file gốc.
 >
-> Máy đang chạy bản cũ đó thì **đừng sysupgrade**: sysupgrade không ghi lại khối
+> Máy đang chạy các bản đó thì **đừng sysupgrade**: sysupgrade không ghi lại khối
 > tag, lỗi vẫn còn. Nạp `sbg3300-openwrt-recovery.bin` qua trang trắng.
 
 ## Bank 1 và bank 2
 
-Mỗi lần nạp qua trang trắng ghi vào bank còn lại. Trên máy thử, khi OpenWrt chạy
-ở **bank 2** thì các khối UBI nó xoá bị trống luôn, gồm cả bảng volume, và lần
-bật sau máy lặp. Nguyên nhân Linux ghi không tới flash ở bank này chưa rõ. Trước
-beta9 (beta7, beta8) đều bị.
+Mỗi lần nạp qua trang trắng ghi vào bank còn lại. Từ beta10 chạy ở bank nào cũng
+được, không cần nạp hai lần.
 
 Xem đang ở bank nào: `dmesg | grep mstc`. Với `image sequence A and B`, B lớn hơn
 A là bank 2.
-
-Từ beta9, khi chạy ở bank 2 firmware giữ bank đó **chỉ đọc**: cài đặt không được
-lưu qua lần khởi động lại và `sysupgrade` bị từ chối. Muốn dùng bình thường, nạp
-`sbg3300-openwrt-recovery.bin` thêm một lần qua trang trắng để sang bank 1.
 
 ## Chọn file
 

@@ -6,9 +6,9 @@ chip Broadcom BCM63168D0.
 > ⚠️ **Không dùng beta1–beta6**: lần bật thứ hai máy không lên được bản OpenWrt nữa
 > ([nguyên nhân và cách sửa](docs/BOOTLOADER.md)).
 >
-> ⚠️ **beta7 và beta8 lặp khởi động sau khi reboot nếu đang chạy ở bank 2.** beta9 chặn
-> bằng cách giữ bank đó chỉ đọc; chưa thử trên máy thật. Xem
-> [hướng dẫn nạp](docs/HUONG-DAN-NAP.md#bank-1-và-bank-2).
+> ⚠️ **Không dùng beta7–beta9**: máy lặp khởi động sau khi reboot, vì bootloader xoá mọi
+> khối NAND do Linux ghi. Đã sửa từ beta10 và thử trên máy thật
+> ([nguyên nhân](docs/BOOTLOADER.md#bootloader-xoá-khối-không-có-dấu)).
 >
 > ⚠️ **Mới thử trên một máy thật**: boot, SSH qua LAN và Wi-Fi (từ beta4) chạy được. WAN và
 > LAN 2–4 chưa thử. Giữ sẵn firmware gốc của Zyxel để cứu máy.

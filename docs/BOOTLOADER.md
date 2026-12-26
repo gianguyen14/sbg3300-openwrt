@@ -54,3 +54,20 @@ trang upload dùng nó để kiểm file.
    nên sau khi cả hai bank có OpenWrt, kernel luôn gắn rootfs của bank 1.
 2. Phần sau ảnh không được xóa. Khối UBI của lần cài trước sẽ lẫn vào UBI mới.
    Bank nay bị giới hạn ở `rootfsLen`.
+
+## Bootloader xoá khối không có dấu
+
+Mỗi lần bật, hàm khởi tạo NAND của bootloader (`0x80614124` gọi `0x806134cc`) đọc
+OOB trang đầu của **mọi khối trên chip**. Khối không hỏng mà thiếu dấu "clean
+marker" của JFFS2 thì bị xoá, rồi được ghi dấu.
+
+| Byte OOB | 0–1 | 2–5 | 6–8 | 9–12 |
+|---|---|---|---|---|
+| Nội dung | dấu khối hỏng | `19 85 20 03` | ECC | `00 00 00 08` |
+
+Linux không ghi dấu này, nên sau khi reboot mọi thứ nó đã ghi đều mất: bảng volume
+UBI, cài đặt, bảng khối hỏng. Kernel không gắn được UBI và máy lặp khởi động, ở cả
+hai bank.
+
+Từ beta10, driver `brcmnand` ghi dấu cùng trang đầu của khối khi device tree có
+`brcm,cfe-cleanmarker`. T3.8 chạy hàm ghi đã biên dịch rồi cho mã bootloader quét lại.

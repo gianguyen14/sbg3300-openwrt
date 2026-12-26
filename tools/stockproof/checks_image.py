@@ -1,13 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """T2: giải ngược file nạp. T3: nạp và boot nó trên mô hình bootloader Zyxel."""
-import io
 import struct
 
-from elftools.elf.elffile import ELFFile
 from unicorn import UcError
 from unicorn import mips_const as M
 
-from . import bankparse
+from . import nandinit
 from .bootbase import Device
 from .cfe_emu import BLK, PowerCut
 from .devcfe import Boot
@@ -241,43 +239,31 @@ def _(x):
     x.image = with_rootfs_crc(x.image)
 
 
-@check("T3", "T3.8", "Kernel chạy từ bank 2 thì khoá bank đó, chạy từ bank 1 thì không",
-       "dump máy thật: khối UBI ở bank 2 bị xoá mà không được ghi lại", ["image", "vmlinux"])
-def t3_bank2_ro(x):
-    bank2 = 0x3FE0000           # tính từ đầu phân vùng wfi (flash 0x20000)
-    got = {}
-    for seq2 in (19, 21):       # bank 1 luôn là 20
-        wfi = bytearray(b"\xff" * 0x7AC0000)
-        for off, seq in ((0, 20), (bank2, seq2)):
-            tag = bytearray(x.image[:256])
-            tag[138:142] = str(seq).encode().ljust(4, b"\0")
-            tag[236:240] = struct.pack(">I", bcm_crc(bytes(tag[:236])))
-            wfi[off:off + len(x.image)] = x.image
-            wfi[off:off + 256] = tag
-        parts = {name: (off, mask) for name, off, _, mask in bankparse.run(x.vmlinux, wfi)[1]}
-        got[seq2] = [(n, parts[n][0] >= bank2, bool(parts[n][1] & 0x400))
-                     for n in ("ubi", "kernel", "firmware") if n in parts]
-    want = {19: [(n, False, False) for n in ("ubi", "kernel", "firmware")],
-            21: [(n, True, True) for n in ("ubi", "kernel", "firmware")]}
-    return Row("trình nạp của máy ghi lần lượt hai bank", "(phân vùng, ở bank 2, chỉ đọc)",
-               f"{got}", got == want)
+MARKER_PROP = b"brcm,cfe-cleanmarker\0"
 
 
-@mutant(t3_bank2_ro, "kernel không đặt cờ chỉ đọc")
+@check("T3", "T3.8", "Bootloader không xoá khối NAND do Linux ghi khi bật lại",
+       "CFE block 0 dump từ máy", ["dtb", "vmlinux", "cferom", "nandtypes"])
+def t3_marker(x):
+    blocks = (43, 85, 558, 1022, 1023)          # UBI ở hai bank, bảng khối hỏng
+    _, mark = nandinit.boot_scan(x.cferom, {0: b"\xff\xff\x19\x85\x20\x03" + b"\xff" * 3
+                                            + b"\0\0\0\x08" + b"\xff" * 51})
+    clean = {b: nandinit.with_ecc(mark) for b in range(1024)}
+    on = MARKER_PROP in x.dtb
+
+    def erased(flag, oob=None):
+        new = {b: nandinit.linux_oob(x.vmlinux, x.nandtypes, b * BLK, flag, oob) for b in blocks}
+        return nandinit.boot_scan(x.cferom, {**clean, **new})[0]
+    got = erased(on), erased(on, b"\xff" * 64), erased(False)
+    return Row("CFE của máy quét mọi khối mỗi lần bật", "không dấu: xoá đủ 5 khối; bản build: không xoá",
+               f"bản build xoá {got[0]}, bảng khối hỏng {got[1]}; không dấu xoá {got[2]}",
+               got == ([], [], list(blocks)))
+
+
+@mutant(t3_marker, "device tree thiếu brcm,cfe-cleanmarker")
 def _(x):
-    e = ELFFile(io.BytesIO(x.vmlinux))
-    sym = e.get_section_by_name(".symtab").get_symbol_by_name("mtdsplit_parse_bcm_wfi_split")[0]
-    seg = next(p for p in e.iter_segments() if p["p_type"] == "PT_LOAD"
-               and p["p_vaddr"] <= sym["st_value"] < p["p_vaddr"] + p["p_filesz"])
-    start = seg["p_offset"] + sym["st_value"] - seg["p_vaddr"]
-    data, hit = bytearray(x.vmlinux), 0
-    for o in range(start, start + sym["st_size"], 4):
-        word, = struct.unpack_from(">I", data, o)
-        if word >> 26 == 0x0D and word & 0xFFFF == 0x400:       # ori rt, rs, MTD_WRITEABLE
-            struct.pack_into(">I", data, o, word & 0xFFFF0000)
-            hit += 1
-    assert hit, "không thấy lệnh đặt cờ"
-    x.vmlinux = bytes(data)
+    assert MARKER_PROP in x.dtb
+    x.dtb = x.dtb.replace(MARKER_PROP, b"brcm,cfe-cleanmarkex\0")
 
 
 @check("T3", "T3.2", "Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được",
