@@ -223,19 +223,26 @@ def t4_failover(x):
     v = session(x)
     booted(v)
     v.sh("mv /bin/ping /bin/ping.real; printf '#!/bin/sh\\ncase \"$*\" in *\"-I wan \"*) [ -e /tmp/wan_ok ];; "
-         "*\"-I eth1 \"*) :;; *) exec /bin/ping.real \"$@\";; esac\\n' > /bin/ping; chmod +x /bin/ping; "
+         "*\"-I eth1 \"*|*\"-I br-lan \"*) :;; *) exec /bin/ping.real \"$@\";; esac\\n' > /bin/ping; chmod +x /bin/ping; "
          ": > /tmp/wan_ok; ip link add eth1 type bridge; ip link set eth1 up")
     v.sh("; ".join(f"uci set network.iphone.{k}" for k in (
         "proto=static", "ipaddr=172.20.10.2/28", "gateway=172.20.10.1", "force_link=1")))
     if getattr(x, "no_phone", False):
         v.sh("uci delete network.iphone")
-    v.sh("uci commit network; ubus call network reload")
+    v.sh("mv /bin/uclient-fetch /bin/uf.real; printf '#!/bin/sh\\n[ -e /tmp/web_ok ] && echo Redirected to / on 1.0.0.1\\n' > /bin/uclient-fetch; "
+         "chmod +x /bin/uclient-fetch")
+    v.sh("uci commit network; ubus call network reload; /etc/init.d/failover restart")
     v.sh("ip route add default via 10.0.3.2 dev wan metric 10")     # mạng ảo không cấp gateway
     first = "ip route get 9.9.9.9 | grep -q 'dev %s'"
     got = {}
     try:
         got["có mạng: wan"] = v.wait("[ ! -e /tmp/failover/down ] && " + first % "wan", 60)
-        v.sh("rm /tmp/wan_ok")
+        v.sh("logread -e failover > /tmp/fo0; : > /tmp/web_ok; rm /tmp/wan_ok; sleep 14")
+        got["chặn ping, web còn: không báo"] = v.sh("[ ! -e /tmp/failover/down ]")[0] == 0
+        v.sh(": > /tmp/wan_ok; ip route del default dev wan; ip route add default via 192.168.1.2 dev br-lan; "
+             "rm /tmp/web_ok; sleep 14")
+        got["mạng vào từ LAN: không báo"] = v.sh("[ ! -e /tmp/failover/down ]")[0] == 0
+        v.sh("ip route del default dev br-lan; ip route add default via 10.0.3.2 dev wan metric 10; sleep 4; rm /tmp/wan_ok")
         got["mất: iPhone"] = v.wait("[ -e /tmp/failover/iphone ] && " + first % "eth1", 60)
         sid = rpc(v.lan[80], "0" * 32, "session", "login", {"username": "root", "password": ""})[1]["ubus_rpc_session"]
         run = {"command": "/usr/sbin/failover-agent", "params": ["status"]}
@@ -249,7 +256,7 @@ def t4_failover(x):
         got["usbmuxd tắt khi không có iPhone"] = v.sh("pidof usbmuxd")[0] != 0
         got["agent tắt khi chưa có key"] = v.sh("pgrep -f 'failover-agent serve'")[0] != 0
     finally:
-        v.sh("mv /bin/ping.real /bin/ping; ip link del eth1; ip route del default dev wan; rm -f /tmp/wan_ok")
+        v.sh("mv /bin/ping.real /bin/ping; mv /bin/uf.real /bin/uclient-fetch; rm -f /tmp/web_ok; ip link del eth1; ip route del default dev wan; rm -f /tmp/wan_ok")
     return Row("không so với bản gốc", "đúng cả", got, all(got.values()))
 
 

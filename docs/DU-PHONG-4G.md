@@ -7,11 +7,17 @@ SBG3300 lấy Internet từ GW040-NS qua cổng WAN. Khi mất Internet khoảng
 3. cho agent (AI) tìm nguyên nhân, và nhắn hỏi bạn qua Telegram khi cần người làm cùng;
 4. chuyển về và báo lại khi GW040-NS có Internet.
 
+Máy ping ba nơi qua đường mạng chính, và thử thêm một trang web nếu ping hỏng. Tất cả đều hỏng thì mới coi là mất Internet.
+
 Bước 2 và 3 chỉ chạy khi đã điền cấu hình. Nếu iPhone chưa cắm, máy vẫn chờ và chuyển ngay khi có.
 
 ## iPhone
 
 Cắm vào cổng USB, mở khoá, bấm **Tin cậy**, rồi bật **Điểm truy cập cá nhân**. iPhone phải tự bật mục này; router không bật thay được.
+
+## Khi WAN gộp vào br-lan
+
+Máy vẫn phát hiện mất mạng, báo Telegram và trợ lý vẫn chạy. Nhưng điện thoại, máy tính trong nhà lúc đó đi thẳng tới GW040-NS, không qua SBG3300, nên **4G chỉ cứu được bản thân SBG3300**. Muốn cả nhà dùng được 4G thì để WAN tách riêng và LAN khác dải với GW040-NS.
 
 ## Mạng LAN không được trùng
 

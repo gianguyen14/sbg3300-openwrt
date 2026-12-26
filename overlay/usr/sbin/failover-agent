@@ -150,11 +150,13 @@ function down() {
 function gateway() {
 	if (conf.gateway)
 		return conf.gateway;
-	let st = {};
-	try { st = json(run("ubus call network.interface.wan status").out); } catch (e) {}
-	for (let r in [ ...(st.route ?? []), ...(st.inactive?.route ?? []) ])
-		if (r.target == "0.0.0.0")
-			return r.nexthop;
+	// đường chính: default route không phải của iPhone (wan, hoặc LAN nếu wan gộp vào LAN)
+	let phone = cursor().get("network", "iphone", "device") ?? "eth1";
+	for (let line in split(run("ip -4 route show default").out, "\n")) {
+		let m = match(line, /via ([0-9.]+) dev ([^ ]+)/);
+		if (m && m[2] != phone)
+			return m[1];
+	}
 }
 
 function ssh(cmd, seconds) {

@@ -4,8 +4,9 @@
 . /lib/functions/network.sh
 
 DIR=/tmp/failover		# down: đang mất wan; queue: tin chưa gửi được
-METRIC=5			# thấp hơn metric của wan (10)
-route= since= failing= working= wan= turn=0
+PROBE=1.0.0.1		# luôn đi qua đường chính, kể cả khi đang dùng iPhone
+route= since= failing= working= turn=0
+dev= gw= seen= noping=		# đường chính: card và gateway
 
 seconds() {
 	local v
@@ -35,8 +36,34 @@ online() {
 	return $ok
 }
 
+# Đường chính là default route nào không phải của iPhone. Thường là wan, nhưng cũng có
+# thể là LAN hay Wi-Fi nếu Internet vào bằng lối đó. dev giữ nguyên khi route đã mất.
+uplink() {
+	local phone line
+	phone="$(uci -q get network.iphone.device)"
+	line="$(ip -4 route show default | grep -v "dev ${phone:-eth1}\( \|$\)" | head -n 1)"
+	[ -n "$line" ] || return 1
+	case "$line" in *" via "*) gw="${line#* via }" gw="${gw%% *}" ;; *) gw= ;; esac
+	dev="${line#* dev }" dev="${dev%% *}"
+}
+
 unplugged() {
-	[ "$(cat "/sys/class/net/${wan:-wan}/carrier" 2>/dev/null)" != 1 ]
+	[ -n "$dev" ] && [ "$(cat "/sys/class/net/$dev/carrier" 2>/dev/null)" = 0 ]
+}
+
+# Có nơi chặn ping, nên ping hỏng thì hỏi thêm bằng HTTP rồi mới kết luận
+web() {
+	ip route replace $PROBE ${gw:+via $gw} dev "$dev" 2>/dev/null
+	# nơi này luôn chuyển sang https của chính nó; trang đăng nhập Wi-Fi thì chuyển đi chỗ khác
+	uclient-fetch -T 2 -O /dev/null http://$PROBE/ 2>&1 | grep -q "^Redirected to .*on $PROBE"
+}
+
+connected() {
+	uplink || return 1
+	[ -z "$noping" ] && online "$dev" 1 && return 0
+	web && { noping=1; return 0; }
+	noping=
+	return 1
 }
 
 # usbmuxd (ghép đôi với iPhone) chỉ chạy khi có iPhone, để đỡ tốn RAM
@@ -48,36 +75,43 @@ pairing() {
 	fi
 }
 
+# hai nửa 0.0.0.0/1 và 128.0.0.0/1 thắng mọi default route, dù metric bao nhiêu
 unroute() {
-	[ -z "$route" ] || ip route del $route 2>/dev/null
+	if [ -n "$route" ]; then
+		ip route del 0.0.0.0/1 $route 2>/dev/null
+		ip route del 128.0.0.0/1 $route 2>/dev/null
+	fi
 	rm -f $DIR/iphone
 	route=
 }
 
 # iPhone cắm lúc nào cũng được: gọi lại mỗi vòng khi wan đang mất
 use_iphone() {
-	local dev= gw= want
+	local pdev= pgw=
 	# iPhone rút ra hay tắt chia sẻ thì kernel tự bỏ đường này
-	[ -n "$route" ] && ip route show default | grep -q "metric $METRIC *$" && return 0
+	[ -n "$route" ] && ip route show 128.0.0.0/1 | grep -q . && return 0
 	network_flush_cache
-	network_get_device dev iphone
-	network_get_gateway gw iphone
-	if [ -z "$dev" ] || [ -z "$gw" ]; then
+	network_get_device pdev iphone
+	network_get_gateway pgw iphone
+	if [ -z "$pdev" ] || [ -z "$pgw" ]; then
 		[ -z "$route" ] || say "iPhone không còn chia sẻ mạng."
 		unroute
 		return 1
 	fi
-	want="default via $gw dev $dev metric $METRIC"
 	unroute
-	online "$dev" 2 || return 1
-	ip route add $want || return 1
-	route="$want"
+	online "$pdev" 2 || return 1
+	route="via $pgw dev $pdev"
+	if ! ip route add 0.0.0.0/1 $route || ! ip route add 128.0.0.0/1 $route; then
+		unroute
+		return 1
+	fi
 	say "Đã chuyển sang 4G của iPhone."
 	: >$DIR/iphone		# agent bắt đầu xử lý
 }
 
 stop() {
 	unroute
+	ip route del $PROBE 2>/dev/null
 	rm -f $DIR/down $DIR/iphone
 	exit 0
 }
@@ -86,18 +120,20 @@ mkdir -p -m 700 $DIR
 rm -f $DIR/down $DIR/iphone
 trap stop TERM INT
 
+started=$(now)
 while :; do
-	if [ -n "$failing" ] || [ -e $DIR/down ]; then sleep 1 & else sleep 2 & fi
+	if [ -n "$failing" ] || [ -e $DIR/down ]; then sleep 1 & elif [ -n "$noping" ]; then sleep 4 & else sleep 2 & fi
 	wait $!
 	[ $((turn % 5)) -ne 0 ] || pairing
 	turn=$((turn + 1))
-	[ -n "$wan" ] || { network_flush_cache; network_get_device wan wan; }
 	now=$(now)
-	if ! unplugged && online "$wan" 1; then
-		failing= working=${working:-$now}
+	if ! unplugged && connected; then
+		failing= working=${working:-$now} seen=1
 	else
-		failing=${failing:-$now} working= wan=
+		failing=${failing:-$now} working=
 	fi
+	# mới bật máy: chờ mạng lên đã, tối đa một phút
+	[ -n "$seen" ] || [ $((now - started)) -ge 60 ] || continue
 	if [ ! -e $DIR/down ]; then
 		# rút cáp hoặc GW040-NS tắt điện thì khỏi chờ
 		if [ -n "$failing" ] && { unplugged || [ $(($(now) - failing)) -ge $DETECT ]; }; then
