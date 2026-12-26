@@ -7,6 +7,7 @@ from unicorn import mips_const as M
 
 from .bootbase import Device
 from .cfe_emu import BLK, PowerCut
+from .devcfe import Boot
 from .framework import Row, check, mutant
 from .kmod import Elf
 from .stock import PAYLOAD_OFF, Jffs2, bcm_crc, lzma_raw, sha256
@@ -21,7 +22,9 @@ def body(f):
 def retag(f, b):
     """Thay thân, tính lại CRC."""
     h = bytearray(f[:PAYLOAD_OFF])
-    h[216:224] = struct.pack(">I", bcm_crc(b)) * 2
+    h[216:220] = struct.pack(">I", bcm_crc(b))
+    if any(f[220:224]):
+        h[220:224] = h[216:220]
     h[236:240] = struct.pack(">I", bcm_crc(bytes(h[:236])))
     return bytes(h) + b + f[PAYLOAD_OFF + TOTAL:]
 
@@ -172,6 +175,67 @@ def _(x):
 @mutant(t3_flash, "thiếu vmlinux.lz")
 def _(x):
     x.image = drop_name(x.image, b"vmlinux.lz")
+
+
+def first_run(d, f):
+    """Giả lập lần chạy đầu: OpenWrt ghi vào UBI trong bank đang boot."""
+    cur = d.k.boot_tag()
+    start = (cur[1] + 1) * BLK
+    u = start + body(f).index(b"UBI#")
+    d.n.data[u + 4096:u + 8192] = bytes(4096)
+    return cur
+
+
+def with_rootfs_crc(f):
+    """Tag như các bản beta1–beta6: CRC rootfs bằng CRC cả ảnh."""
+    h = bytearray(f[:PAYLOAD_OFF])
+    h[220:224] = h[216:220]
+    h[236:240] = struct.pack(">I", bcm_crc(bytes(h[:236])))
+    return bytes(h) + f[PAYLOAD_OFF:]
+
+
+@check("T3", "T3.6", "Sau khi OpenWrt ghi vào UBI, bật lại vẫn boot đúng bank đó",
+       "CFE block 0 của máy 0x806084a8", ["image"])
+def t3_reboot(x):
+    d = installed(x)
+    if not d.flash(x.image):
+        return Row("", "", d.why, False)
+    bank = d.bank_of(first_run(d, x.image)[1])
+    ok, why = check_running(d, x.image)
+    again, _ = check_running(d, x.image)
+    same = d.bank_of(d.k.boot_tag()[1]) == bank
+    return Row("tag+220 = CRC rootfs, kiểm trên rootfsLen byte mỗi lần boot",
+               "gốc không ghi vào vùng này", f"{why}; bật hai lần cùng bank {bank}: {same}",
+               ok and again and same)
+
+
+@mutant(t3_reboot, "giữ CRC rootfs trong tag như beta1–beta6")
+def _(x):
+    x.image = with_rootfs_crc(x.image)
+
+
+@check("T3", "T3.7", "Chính bootloader của máy boot được bank đã bị OpenWrt ghi, không xoá gì",
+       "CFE block 0 dump từ máy", ["image", "cferom"])
+def t3_device_cfe(x):
+    d = installed(x)
+    d.n.data[:len(x.cferom)] = x.cferom
+    if not d.flash(x.image):
+        return Row("", "", d.why, False)
+    cur = first_run(d, x.image)
+    addr = int(cur[0][94:106].split(b"\0")[0]) + 0xF8400000
+    b = Boot(x.cferom, d.n.data)
+    ran = b.run(addr & 0xFFFFFFFF)
+    _, _, kernel = kernel_of(body(x.image))
+    right = ran and lzma_raw(b.kernel[1]) == kernel
+    errors = [s for s in b.log if "error" in s.lower()]
+    return Row("CFE 0x80608214", "xoá khối tag khi CRC rootfs sai",
+               f"vào kernel: {ran}, đúng kernel: {right}, lỗi: {errors}, khối bị xoá: {b.erased}",
+               right and not b.erased and not errors)
+
+
+@mutant(t3_device_cfe, "giữ CRC rootfs trong tag như beta1–beta6")
+def _(x):
+    x.image = with_rootfs_crc(x.image)
 
 
 @check("T3", "T3.2", "Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được",

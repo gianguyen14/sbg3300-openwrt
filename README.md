@@ -3,6 +3,9 @@
 Bản port OpenWrt (Linux 6.18) cho Zyxel SBG3300-N000, board `963168MXH_17A`,
 chip Broadcom BCM63168D0.
 
+> ⚠️ **Không dùng beta1–beta6**: lần bật thứ hai máy không lên được bản OpenWrt nữa
+> ([nguyên nhân và cách sửa](docs/BOOTLOADER.md)).
+>
 > ⚠️ **Mới thử trên một máy thật**: boot, SSH qua LAN và Wi-Fi (từ beta4) chạy được. WAN và
 > LAN 2–4 chưa thử. Giữ sẵn firmware gốc của Zyxel để cứu máy.
 

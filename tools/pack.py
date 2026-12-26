@@ -33,8 +33,11 @@ def tagged(stock, body):
         raise SystemExit(f"ảnh {len(body)} byte lớn hơn bản gốc {total} byte")
     body = body.ljust(total, b"\xff")
     head = bytearray(stock.data[:PAYLOAD_OFF])
-    crc = struct.pack(">I", bcm_crc(body))
-    head[216:224] = crc + crc
+    # 216: CRC cả ảnh, trang upload kiểm. 220: CRC rootfs, bootloader kiểm mỗi
+    # lần boot trên đủ rootfsLen byte. Phần đó chứa UBI mà OpenWrt ghi ngay lần
+    # chạy đầu, nên phải để 0 (bootloader bỏ qua); để nguyên thì lần bật sau nó
+    # xoá tag của bank này.
+    head[216:224] = struct.pack(">II", bcm_crc(body), 0)
     head[236:240] = struct.pack(">I", bcm_crc(bytes(head[:236])))
     return bytes(head) + body + stock.data[PAYLOAD_OFF + total:]
 

@@ -1,13 +1,14 @@
 # Bảng minh chứng
 
-Sinh tự động bởi `tools/proof.py` ngày 19/12/2026. Không sửa tay.
+Sinh tự động bởi `tools/proof.py` ngày 26/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `3002c30f21d386772985c054af23705b2bcabd583a8bbc88d1e7797db5fe1984`
+- file nạp: `d8b33d89237f25205fb8a172c6d02a0258a8f81d600140ec6e9803a72b42d021`
 - DTB: `91d5f6a589a2f44b58b22ea91000e6338fe1653bca99b5a1bfc0070e56d20be6`
 - vmlinux: `0d160208ddd8e539961567a5136f9f567a5c06b22f5c373befcef32db2d42e1b`
+- CFE block 0 của máy: `ee3a826464b565cfa657a54350ccb021f6853f5a6062fa9b01a41003018650e2`
 
-Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 43 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -23,6 +24,8 @@ Kết quả: 41 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T2 | T2.2 | JFFS2 có cferam.000 gốc và vmlinux.lz, không node nào lỗi CRC (E10) | **PASS** | payload gốc, inode cferam.000 | 01b37819acd7dd9f | 01b37819acd7dd9f, ['1-openwrt', '2-openwrt', 'cferam.000', 'vmlinux.lz'], 0 node lỗi | ✔ thiếu cferam.000<br>✔ cferam.000 bị đổi 1 byte |
 | T2 | T2.3 | Đầu vmlinux.lz: kiểu nén như bản Zyxel, địa chỉ nạp như ảnh đã boot trên máy (E8, vmlinux.lz gốc) | **PASS** | vmlinux.lz gốc, byte 12..16 (LZMA lc/lp/pb, từ điển 4 MiB) | ('6d00004000', '0x82000000', '0x82000000') | ('6d00004000', '0x82000000', '0x82000000') | ✔ từ điển LZMA 8 MiB (mặc định của OpenWrt) |
 | T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887142 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
+| T3 | T3.6 | Sau khi OpenWrt ghi vào UBI, bật lại vẫn boot đúng bank đó (CFE block 0 của máy 0x806084a8) | **PASS** | tag+220 = CRC rootfs, kiểm trên rootfsLen byte mỗi lần boot | gốc không ghi vào vùng này | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887142 byte đúng; bật hai lần cùng ba… | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
+| T3 | T3.7 | Chính bootloader của máy boot được bank đã bị OpenWrt ghi, không xoá gì (CFE block 0 dump từ máy) | **PASS** | CFE 0x80608214 | xoá khối tag khi CRC rootfs sai | vào kernel: True, đúng kernel: True, lỗi: [], khối bị xoá: [] | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
 | T3 | T3.2 | Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được (mã GPL Zyxel, kernel gốc) | **PASS** | thứ tự ghi tag rồi thân | 366 thao tác NAND | 12/12 lần cứu được bằng cách nạp lại | ✔ trình ghi xóa block 0 |
 | T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 11887142 byte đúng | ✔ toàn bộ bank 2 hỏng |
 | T3 | T3.4 | Cứu máy: từ OpenWrt ở cả hai bank, nạp .bin gốc là về firmware Zyxel (E8) | **PASS** | vmlinux gốc | entry 0x8035c520 | entry 0x8035c520, khớp: True | ✔ file cứu máy hỏng 1 byte |

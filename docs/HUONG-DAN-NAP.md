@@ -3,6 +3,13 @@
 Bản này đã chạy trên một máy thật: boot, SSH qua LAN và Wi-Fi (từ beta4). WAN và LAN 2–4
 còn đang kiểm tra.
 
+> **Không dùng beta1–beta6.** Các bản đó boot được một lần, lần bật sau
+> bootloader xoá tag của bank ([chi tiết](BOOTLOADER.md)). Trang trắng vẫn vào
+> được để nạp bản mới hoặc file gốc.
+>
+> Máy đang chạy bản cũ đó thì **đừng sysupgrade**: sysupgrade không ghi lại khối
+> tag, lỗi vẫn còn. Nạp `sbg3300-openwrt-recovery.bin` qua trang trắng.
+
 ## Chọn file
 
 | Đang ở đâu | File nạp |

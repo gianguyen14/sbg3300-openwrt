@@ -135,9 +135,29 @@ class Device:
             self.n.cut_after = None
         return True
 
+    def rootfs_crc_ok(self, tag, blk):
+        """Phép kiểm lúc boot của bootloader trên máy (0x806084a8): bỏ qua khi
+        trường CRC rootfs bằng 0; T3.7 kiểm bằng chính mã đó."""
+        want, = struct.unpack_from(">I", tag, 220)
+        if not want:
+            return True
+        size, data, b = num(tag, 106, 10), bytearray(), blk + 1
+        while len(data) < size:     # trình ghi bỏ qua khối hỏng, đọc lại cũng vậy
+            if b not in self.n.bad:
+                data += self.n.data[b * BLK:(b + 1) * BLK]
+            b += 1
+        return bcm_crc(bytes(data[:size])) == want
+
     def boot(self):
         """(CPU, entry, bank, offset JFFS2) khi nhảy vào kernel, hoặc None."""
         cur = self.k.boot_tag()
+        if cur and not self.rootfs_crc_ok(*cur):
+            # bootloader xoá khối tag của bank hỏng rồi chỉ thử bank kia một lần
+            self.n.data[cur[1] * BLK:(cur[1] + 1) * BLK] = b"\xff" * BLK
+            cur = self.k.boot_tag()
+            if cur and not self.rootfs_crc_ok(*cur):
+                self.why = "CRC rootfs sai ở cả hai bank"
+                return None
         if not cur:
             self.why = "không bank nào có tag hợp lệ"
             return None

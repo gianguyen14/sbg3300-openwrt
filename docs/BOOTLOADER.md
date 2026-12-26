@@ -22,8 +22,31 @@
 - Mã GPL của Zyxel P8702N (`flashFsKernelImage`, `MSTC_MODIFY`): ghi tag + thân vào
   bank đang không chạy, tăng số thứ tự, chỉ xóa phần được ghi.
 
-Mã máy của bootloader trong máy không có sẵn để chạy thử. Mô hình ở
-`tools/stockproof/bootbase.py` ghép các phần trên lại.
+Mã máy của bootloader không có trong firmware của Zyxel, chỉ lấy được bằng cách
+dump `mtd0` từ máy. Mô hình ở `tools/stockproof/bootbase.py` ghép các phần trên
+lại; `tools/stockproof/devcfe.py` chạy thẳng mã đã dump (test T3.7, truyền
+`--cferom mtd0.bin`). File dump không đưa vào Git.
+
+## Kiểm CRC lúc boot: lỗi "lần bật sau mất máy" của beta1–beta6
+
+Đọc từ mã bootloader trong máy (hàm ở `0x80608214`):
+
+- Mỗi lần boot, nếu trường CRC rootfs (tag + 220) khác 0, nó tính CRC trên đủ
+  `rootfsLen` byte của bank trên flash.
+- Sai thì nó in `Linux file system CRC error`, **xoá khối tag của bank đó** rồi
+  thử bank còn lại một lần.
+
+`rootfsLen` phủ cả vùng UBI, mà OpenWrt ghi vào UBI ngay lần chạy đầu. File của
+beta1–beta6 có CRC rootfs, nên lần bật sau bank bị coi là hỏng. Nếu bank kia là
+firmware Zyxel thì máy về firmware Zyxel; nếu cũng là một bản beta đã từng chạy
+thì không còn gì để boot, chỉ còn trang trắng.
+
+Đối chiếu trên dump NAND của một máy sau lần chạy đầu: từ offset `0x540000`
+(đầu UBI) flash khác file đã nạp, trước đó giống hệt; ghép UBI gốc vào thì ra
+đúng CRC ghi trong tag.
+
+Cách sửa: `tools/pack.py` ghi CRC rootfs bằng 0. CRC cả ảnh (tag + 216) vẫn giữ,
+trang upload dùng nó để kiểm file.
 
 ## Hai lỗi của OpenWrt tìm ra nhờ điều này (bản vá 0003)
 

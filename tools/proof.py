@@ -48,6 +48,8 @@ def main():
     ap.add_argument("--level", nargs="*")
     ap.add_argument("--image", help="file nạp qua trang upload của bootloader")
     ap.add_argument("--dtb")
+    ap.add_argument("--cferom", default=os.environ.get("SBG3300_CFEROM"),
+                    help="dump mtd0 của chính máy (T3.7); không đưa vào Git")
     ap.add_argument("--vmlinux")
     ap.add_argument("--bcma", help="bcma.ko chưa strip")
     ap.add_argument("--config")
@@ -71,7 +73,7 @@ def main():
     ctx = fw.Ctx(stock=s, stock_bytes=s.data, oracle=Oracle(s), debug=a.debug,
                  image=rd(a.image), dtb=rd(a.dtb),
                  vmlinux=rd(a.vmlinux), config=rd(a.config, "r"), rootfs=a.rootfs,
-                 bcma=rd(a.bcma), b43=rd(a.b43), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
+                 bcma=rd(a.bcma), b43=rd(a.b43), cferom=rd(a.cferom), sysupgrade=a.sysupgrade, qemu=a.qemu, vmbox={}, workdir=a.malta,
                  malta_kernel=a.malta and os.path.join(a.malta, "openwrt-malta-be-generic-kernel.bin"),
                  malta_rootfs=a.malta and os.path.join(a.malta, "openwrt-malta-be-rootfs.tar.gz"))
     if ctx.vmlinux:
@@ -98,7 +100,8 @@ def main():
     print("Tổng:", ", ".join(f"{v} {k}" for k, v in n.items()))
     if a.out:
         files = [("firmware gốc", s.data), ("file nạp", ctx.image),
-                 ("DTB", ctx.dtb), ("vmlinux", ctx.vmlinux)]
+                 ("DTB", ctx.dtb), ("vmlinux", ctx.vmlinux),
+                 ("CFE block 0 của máy", ctx.cferom)]
         hdr = ["# Bảng minh chứng", "",
                f"Sinh tự động bởi `tools/proof.py` ngày {datetime.date.today():%d/%m/%Y}. Không sửa tay.", "",
                *(f"- {n}: `{sha256(d)}`" for n, d in files if d), "",
