@@ -113,3 +113,14 @@ Trên máy thật (chủ máy, 19/12/2026): Wi-Fi chạy được với beta4. C
 ## Chưa có số liệu
 
 LED, nút, USB.
+
+## 26/12/2026: beta8, Wi-Fi 802.11n
+
+Chủ máy nạp beta8 và gửi kết quả từ router.
+
+- `iw phy`: HT TX/RX MCS 0–15.
+- Một thiết bị đang kết nối: `tx bitrate 78.0 MBit/s MCS 12` (hai luồng),
+  `rx bitrate 72.2 MBit/s MCS 7 short GI`; `tx retries 40`, `tx failed 19`.
+
+Đây là tốc độ liên kết của một lần đọc, chưa phải thông lượng. Chưa đo iperf3,
+tầm sóng, độ ổn định khi chạy lâu; chưa thử lần bật lại.
