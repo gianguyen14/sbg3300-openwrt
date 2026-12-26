@@ -13,6 +13,14 @@ GET = b"GET /cgi-bin/luci/ HTTP/1.0\r\nHost: 192.168.1.1\r\n\r\n"
 NEED = ["rootfs", "malta_kernel", "malta_rootfs", "qemu", "sysupgrade"]
 
 
+def booted(v):
+    # LAN có IP trước khi tường lửa nạp lại ~2 giây, nên đợi boot xong hẳn
+    if not v.wait("logread | grep -q 'init complete' && ip -4 addr show wan | grep -q 10.0.3.15 && "
+                  "nft list ruleset | grep -q 'br-lan.*jump input_lan' && "
+                  "pidof uhttpd && pidof dropbear"):
+        raise RuntimeError("boot không xong")
+
+
 def session(x):
     """Một máy ảo dùng chung cho cả nhóm T4."""
     if x.vmbox.get("vm") is None:
@@ -20,12 +28,7 @@ def session(x):
         x.vmbox["disk"] = make_disk(x.rootfs, x.malta_rootfs, work.name,
                                     {x.sysupgrade: "root/up.bin"})
         x.vmbox["vm"] = Vm(x.qemu, x.malta_kernel, x.vmbox["disk"]).start()
-        # LAN có IP trước khi tường lửa nạp lại ~2 giây, nên đợi boot xong hẳn
-        if not x.vmbox["vm"].wait(
-                "logread | grep -q 'init complete' && ip -4 addr show wan | grep -q 10.0.3.15 && "
-                "nft list ruleset | grep -q 'br-lan.*jump input_lan' && "
-                "pidof uhttpd && pidof dropbear"):
-            raise RuntimeError("boot không xong")
+        booted(x.vmbox["vm"])
     return x.vmbox["vm"]
 
 
@@ -204,3 +207,52 @@ def _fw_ok(x):
         with open(os.path.join(x.rootfs, "lib/firmware/b43", f), "rb") as h:
             with_files[f] = h.read()
     return with_files
+
+
+def rpc(port, sid, obj, method, args):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "call", "params": [sid, obj, method, args]}).encode()
+    r = probe(port, b"POST /ubus HTTP/1.0\r\nHost: 192.168.1.1\r\nContent-Type: application/json\r\n"
+              b"Content-Length: %d\r\n\r\n" % len(body) + body, 40)
+    r = json.loads(r.split(b"\r\n\r\n", 1)[1])
+    return r["result"] if "result" in r else [r["error"]["code"]]     # -32002: không có quyền
+
+
+@check("T4", "T4.6", "Mất Internet ở WAN thì sang iPhone, có lại thì về; trang LuCI đọc được", "yêu cầu dùng thật", NEED)
+def t4_failover(x):
+    """Chỉ giả hai thứ: card mạng của iPhone (một bridge rỗng) và kết quả ping ra Internet."""
+    v = session(x)
+    booted(v)
+    v.sh("mv /bin/ping /bin/ping.real; printf '#!/bin/sh\\ncase \"$*\" in *\"-I wan \"*) [ -e /tmp/wan_ok ];; "
+         "*\"-I eth1 \"*) :;; *) exec /bin/ping.real \"$@\";; esac\\n' > /bin/ping; chmod +x /bin/ping; "
+         ": > /tmp/wan_ok; ip link add eth1 type bridge; ip link set eth1 up")
+    v.sh("; ".join(f"uci set network.iphone.{k}" for k in (
+        "proto=static", "ipaddr=172.20.10.2/28", "gateway=172.20.10.1", "force_link=1")))
+    if getattr(x, "no_phone", False):
+        v.sh("uci delete network.iphone")
+    v.sh("uci commit network; ubus call network reload")
+    v.sh("ip route add default via 10.0.3.2 dev wan metric 10")     # mạng ảo không cấp gateway
+    first = "ip route get 9.9.9.9 | grep -q 'dev %s'"
+    got = {}
+    try:
+        got["có mạng: wan"] = v.wait("[ ! -e /tmp/failover/down ] && " + first % "wan", 60)
+        v.sh("rm /tmp/wan_ok")
+        got["mất: iPhone"] = v.wait("[ -e /tmp/failover/iphone ] && " + first % "eth1", 60)
+        sid = rpc(v.lan[80], "0" * 32, "session", "login", {"username": "root", "password": ""})[1]["ubus_rpc_session"]
+        run = {"command": "/usr/sbin/failover-agent", "params": ["status"]}
+        st = json.loads(rpc(v.lan[80], sid, "file", "exec", run)[1]["stdout"])
+        got["LuCI"] = st["enabled"] and st["down"] and st["on_iphone"] and st["phone"]
+        got["chưa đăng nhập thì chặn"] = rpc(v.lan[80], "0" * 32, "file", "exec", run)[0] != 0
+        page = probe(v.lan[80], b"GET /luci-static/resources/view/failover.js HTTP/1.0\r\n\r\n") or b""
+        got["trang"] = b"telegram_token" in page
+        v.sh(": > /tmp/wan_ok")
+        got["có lại: wan"] = v.wait("[ ! -e /tmp/failover/down ] && " + first % "wan", 60)
+        got["usbmuxd tắt khi không có iPhone"] = v.sh("pidof usbmuxd")[0] != 0
+        got["agent tắt khi chưa có key"] = v.sh("pgrep -f 'failover-agent serve'")[0] != 0
+    finally:
+        v.sh("mv /bin/ping.real /bin/ping; ip link del eth1; ip route del default dev wan; rm -f /tmp/wan_ok")
+    return Row("không so với bản gốc", "đúng cả", got, all(got.values()))
+
+
+@mutant(t4_failover, "không có mạng iPhone")
+def _(x):
+    x.no_phone = True

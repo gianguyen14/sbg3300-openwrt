@@ -26,6 +26,7 @@ chip Broadcom BCM63168D0.
 ## Dùng
 
 - [Hướng dẫn nạp](docs/HUONG-DAN-NAP.md)
+- [Dự phòng 4G qua iPhone, báo Telegram](docs/DU-PHONG-4G.md)
 - [Bootloader trong máy và định dạng file nạp](docs/BOOTLOADER.md)
 - File nạp nằm ở trang Releases.
 

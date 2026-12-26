@@ -1,0 +1,28 @@
+# Mặc định cho SBG3300; giá trị đã có thì giữ nguyên.
+[ -n "$(uci -q get network.globals.packet_steering)" ] || uci -q set network.globals.packet_steering=1
+[ -n "$(uci -q get firewall.@defaults[0].flow_offloading)" ] || uci -q set firewall.@defaults[0].flow_offloading=1
+
+# iPhone cắm USB là đường dự phòng: metric lớn hơn wan nên chỉ dùng khi wan mất.
+if ! uci -q get network.iphone >/dev/null; then
+	[ -n "$(uci -q get network.wan.metric)" ] || uci -q set network.wan.metric=10
+	uci -q batch <<-EOT
+		set network.iphone=interface
+		set network.iphone.proto=dhcp
+		set network.iphone.device=eth1
+		set network.iphone.metric=50
+		set network.iphone.dns_metric=50
+	EOT
+	i=0
+	while name="$(uci -q get firewall.@zone[$i].name)"; do
+		[ "$name" = wan ] && uci -q add_list firewall.@zone[$i].network=iphone
+		i=$((i + 1))
+	done
+fi
+uci -q commit network
+uci -q commit firewall
+# hỏi mọi DNS cùng lúc, để DNS của GW040-NS chết thì vẫn phân giải được qua iPhone
+[ -n "$(uci -q get dhcp.@dnsmasq[0].allservers)" ] || uci -q set dhcp.@dnsmasq[0].allservers=1
+uci -q commit dhcp
+# /usr/sbin/failover bật usbmuxd khi có iPhone
+/etc/init.d/usbmuxd disable
+exit 0

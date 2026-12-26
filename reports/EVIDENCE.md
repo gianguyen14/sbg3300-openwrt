@@ -3,12 +3,12 @@
 Sinh tự động bởi `tools/proof.py` ngày 26/12/2026. Không sửa tay.
 
 - firmware gốc: `3b994309aec554c858d8129c17ff1966b11ec33cb9f3e77914bcf211f0310b79`
-- file nạp: `b23b416e363f57e73d8eb43ea3e87e649af736f69ecce6adb44b011d578baf4e`
+- file nạp: `af810f0b6ae6f5a00ce1615cb321dce0c2548fce5559f93d71d4cb4485c4cc95`
 - DTB: `f7a42ede7941f201fc023af1940aa6b5ff38c10a5f4413f5766a015f01760ea3`
-- vmlinux: `91810e3ed50cf657ddf1e09f0af6d15473bcb34882e13cef6eede3856a62d370`
+- vmlinux: `3cef3df8020643614e65cff2928b2f9a16bc97b0077620daacddb4429cdbdf75`
 - CFE block 0 của máy: `ee3a826464b565cfa657a54350ccb021f6853f5a6062fa9b01a41003018650e2`
 
-Kết quả: 44 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
+Kết quả: 45 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 
 | Mức | Mã | Nội dung | Kết quả | Vị trí trong firmware gốc | Giá trị gốc | Bản build | Mẫu hỏng bị chặn |
 |---|---|---|---|---|---|---|---|
@@ -23,14 +23,14 @@ Kết quả: 44 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T2 | T2.1 | File nạp đúng khuôn .bin của Zyxel: chỉ thân và CRC khác bản gốc (E8, log máy) | **PASS** | tag gốc; cferam.000 0x8060904c | bản gốc được nhận: True | được nhận: True , 12 byte đầu khác, đuôi giống: True | ✔ đổi 1 byte trong đầu tag<br>✔ đổi 1 byte trong thân<br>✔ ảnh kiểu WFI (.w) của OpenWrt |
 | T2 | T2.2 | JFFS2 có cferam.000 gốc và vmlinux.lz, không node nào lỗi CRC (E10) | **PASS** | payload gốc, inode cferam.000 | 01b37819acd7dd9f | 01b37819acd7dd9f, ['1-openwrt', '2-openwrt', 'cferam.000', 'vmlinux.lz'], 0 node lỗi | ✔ thiếu cferam.000<br>✔ cferam.000 bị đổi 1 byte |
 | T2 | T2.3 | Đầu vmlinux.lz: kiểu nén như bản Zyxel, địa chỉ nạp như ảnh đã boot trên máy (E8, vmlinux.lz gốc) | **PASS** | vmlinux.lz gốc, byte 12..16 (LZMA lc/lp/pb, từ điển 4 MiB) | ('6d00004000', '0x82000000', '0x82000000') | ('6d00004000', '0x82000000', '0x82000000') | ✔ từ điển LZMA 8 MiB (mặc định của OpenWrt) |
-| T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887175 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
-| T3 | T3.6 | Sau khi OpenWrt ghi vào UBI, bật lại vẫn boot đúng bank đó (CFE block 0 của máy 0x806084a8) | **PASS** | tag+220 = CRC rootfs, kiểm trên rootfsLen byte mỗi lần boot | gốc không ghi vào vùng này | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 11887175 byte đúng; bật hai lần cùng ba… | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
+| T3 | T3.1 | Nạp từ bản gốc: boot đúng OpenWrt, bản gốc và block 0 còn nguyên (kernel gốc 0x8021f2f8, log máy) | **PASS** | log máy: JFFS2 ở 0x4020000 | JFFS2 0x4020000 | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 10461383 byte đúng; bản gốc nguyên: Tru… | ✔ vmlinux.lz hỏng, mọi CRC của file đúng<br>✔ thiếu vmlinux.lz |
+| T3 | T3.6 | Sau khi OpenWrt ghi vào UBI, bật lại vẫn boot đúng bank đó (CFE block 0 của máy 0x806084a8) | **PASS** | tag+220 = CRC rootfs, kiểm trên rootfsLen byte mỗi lần boot | gốc không ghi vào vùng này | bank 2, JFFS2 0x4020000, entry 0x82000000, kernel 10461383 byte đúng; bật hai lần cùng ba… | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
 | T3 | T3.7 | Chính bootloader của máy boot được bank đã bị OpenWrt ghi, không xoá gì (CFE block 0 dump từ máy) | **PASS** | CFE 0x80608214 | xoá khối tag khi CRC rootfs sai | vào kernel: True, đúng kernel: True, lỗi: [], khối bị xoá: [] | ✔ giữ CRC rootfs trong tag như beta1–beta6 |
 | T3 | T3.8 | Bootloader không xoá khối NAND do Linux ghi khi bật lại (CFE block 0 dump từ máy) | **PASS** | CFE của máy quét mọi khối mỗi lần bật | không dấu: xoá đủ 5 khối; bản build: không xoá | bản build xoá [], bảng khối hỏng []; không dấu xoá [43, 85, 558, 1022, 1023] | ✔ device tree thiếu brcm,cfe-cleanmarker |
 | T3 | T3.2 | Mất điện ở 12 thời điểm: bootloader và bản cũ không bị đụng, nạp lại được (mã GPL Zyxel, kernel gốc) | **PASS** | thứ tự ghi tag rồi thân | 366 thao tác NAND | 12/12 lần cứu được bằng cách nạp lại | ✔ trình ghi xóa block 0 |
-| T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 11887175 byte đúng | ✔ toàn bộ bank 2 hỏng |
+| T3 | T3.3 | NAND có khối hỏng ở cả hai bank vẫn nạp và boot (kernel gốc 0x80240864) | **PASS** | trình ghi bỏ qua khối hỏng | khối hỏng [2, 9, 100, 512, 514, 530, 600] | bank 2, JFFS2 0x4040000, entry 0x82000000, kernel 10461383 byte đúng | ✔ toàn bộ bank 2 hỏng |
 | T3 | T3.4 | Cứu máy: từ OpenWrt ở cả hai bank, nạp .bin gốc là về firmware Zyxel (E8) | **PASS** | vmlinux gốc | entry 0x8035c520 | entry 0x8035c520, khớp: True | ✔ file cứu máy hỏng 1 byte |
-| T3 | T3.5 | Phần tự dời chép kernel + DTB về 0x80010000 nguyên vẹn (E8) | **PASS** | CFE giải nén tới 0x82000000 | nhảy vào 0x80010000 | pc 0x80010000, kernel 11807968 byte, DTB đúng: True | ✔ kernel khác với vmlinux đã build<br>✔ DTB khác |
+| T3 | T3.5 | Phần tự dời chép kernel + DTB về 0x80010000 nguyên vẹn (E8) | **PASS** | CFE giải nén tới 0x82000000 | nhảy vào 0x80010000 | pc 0x80010000, kernel 10382176 byte, DTB đúng: True | ✔ kernel khác với vmlinux đã build<br>✔ DTB khác |
 | T1 | T1.1 | Switch LAN: đúng bus, chip select, tốc độ, mode và đủ 4 cổng (E1, E2, E3) | **PASS** | vmlinux 0x408f14, 0x408f1c; bcm63xx_enet_probe+0x230 | ('hs-spi', 0, 781000, 3, [1, 2, 3, 4]) | ('hs-spi', 0, 781000, 3, [1, 2, 3, 4]) | ✔ chip select 1<br>✔ dùng MDIO (bản ngày 13/12)<br>✔ SPI 25 MHz |
 | T1 | T1.2 | WAN ở cổng 3/PHY4; hai switch nối nhau 1 Gbps full duplex (E4, E6) | **PASS** | vmlinux 0x408ee4; cferam.000 0x8060ffb4 | cổng [3, 4, 6], cổng 3→PHY 4 | wan=[3], PHY 4, nối qua port@6, [(1000, True), (1000, True)] | ✔ đường nối 100 Mbps |
 | T1 | T1.3 | Phân vùng NAND không chạm boot, data, BBT; ECC như log máy (E9, log máy) | **PASS** | cferam.000 0x80602d9c; log máy: ECC 15/512, data 0x7b00000 | {'boot': '0x0+0x20000', 'rootfs1': '0x20000+0x3d60000', 'rootfs2': '0x3d80000+0x3d60000',… | {'cferom': '0x0+0x20000 ro', 'wfi': '0x20000+0x7ac0000', 'data': '0x7b00000+0x400000 ro'} | ✔ vùng ghi lấn sang data |
@@ -43,6 +43,7 @@ Kết quả: 44 PASS, 0 FAIL, 0 CHƯA CHỨNG MINH.
 | T4 | T4.3 | sysupgrade nhận đúng ảnh, từ chối ảnh lạ và ảnh hỏng (E9) | **PASS** | tên máy trong metadata | nhận / từ chối / từ chối | (0, 1, 1) | ✔ bỏ kiểm tra tên máy |
 | T4 | T4.4 | Cấu hình còn nguyên sau khi khởi động lại (yêu cầu dùng thật) | **PASS** | không so với bản gốc | GiuLai | GiuLai | ✔ không lưu cấu hình |
 | T4 | T4.5 | Rootfs có driver Wi-Fi, SROM và firmware b43 lõi rev 22 trùng mảng trong wl.ko gốc (E11, wl.ko gốc) | **PASS** | wl.ko: d11ucode22_mimo 38352 B, d11n0initvals22 3888 B, d11n0bsinitvals22 280 B | đủ, trùng | thiếu không, khác không | ✔ thiếu bcma.ko<br>✔ ucode rev 22 là chỗ trống như gói broadcom-wl 5.100.138<br>✔ một initval sai |
+| T4 | T4.6 | Mất Internet ở WAN thì sang iPhone, có lại thì về; trang LuCI đọc được (yêu cầu dùng thật) | **PASS** | không so với bản gốc | đúng cả | {'có mạng: wan': True, 'mất: iPhone': True, 'LuCI': True, 'chưa đăng nhập thì chặn': True… | ✔ không có mạng iPhone |
 | T5 | T5.1 | Đọc ID switch: byte trên dây SPI của OpenWrt trùng driver gốc (E1, E2, E5) | **PASS** | bcm_enet.ko extsw_rreg_wrap → bcmsw_spi_rreg | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | 0x53125 [('60fe', 1), ('61ff02', 0), ('6030', 1), ('60fe', 1), ('60f0', 4)] | ✔ chip trả ID khác<br>✔ coi switch gốc là MDIO |
 | T5 | T5.2 | Ghi thanh ghi 8/16/32 bit: byte trên dây trùng driver gốc (E2) | **PASS** | bcm_enet.ko extsw_wreg_wrap → bcmsw_spi_wreg | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | [('0x0', '0x8', '1c'), ('0x31', '0x10', '3412'), ('0x2', '0x30', 'd4c3b2a1')] | ✔ sai 1 bit dữ liệu |
 | T5 | T5.3 | Driver b53 nhận ra BCM53125 (bước bản MDIO cũ thất bại) (E5) | **PASS** | cferam.000 0x8060ff80 | 0x53125 | mã trả về 0, chip_id 0x53125 | ✔ bus chết, đọc toàn 0xff |

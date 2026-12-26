@@ -27,13 +27,15 @@ fi
 # bảng radio 2057 rev 12 cho b43 là dữ liệu của Broadcom trong wl.ko gốc:
 # sinh từ firmware gốc của người dùng, không lưu trong Git (bản vá 0004 dùng nó).
 # firmware b43 cho lõi rev 22 cũng lấy từ wl.ko gốc; thư mục files/ chép đè lên rootfs
-rm -rf files/lib/firmware/b43 files/lib/firmware/brcm/bcm63268-fap4ke.fw
+# (cả thư mục do script này tạo; làm lại từ đầu để không sót file cũ)
+rm -rf files; mkdir -p files
 python3 -I "$ROOT/tools/b43_stock_tables.py" package/kernel/mac80211/patches/brcm/879-b43-sbg3300-stock-tables.patch files/lib/firmware/b43
+cp -a "$ROOT/overlay/." files/
 
 cp "$ROOT/configs/sbg3300_stockproven.config" .config
 [ "$(id -u)" != 0 ] || export FORCE_UNSAFE_CONFIGURE=1
 make defconfig
-for p in kmod-b43 broadcom-6362-sprom kmod-leds-bcm6328 luci wpad-basic-mbedtls nand-utils; do
+for p in kmod-b43 broadcom-6362-sprom kmod-leds-bcm6328 luci wpad-basic-mbedtls nand-utils zram-swap usbmuxd kmod-usb-net-ipheth; do
 	grep -qx "CONFIG_PACKAGE_$p=y" .config || { echo "thiếu gói $p" >&2; exit 1; }
 done
 make -j"$JOBS" download

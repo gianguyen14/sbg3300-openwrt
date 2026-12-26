@@ -1,0 +1,8 @@
+# Tên card mạng của iPhone có thể khác eth1 khi có thiết bị USB khác.
+[ "$ACTION" = add ] || exit 0
+case "$(readlink -f "/sys/class/net/$INTERFACE/device/driver")" in */ipheth) ;; *) exit 0 ;; esac
+[ "$(uci -q get network.iphone.device)" = "$INTERFACE" ] && exit 0
+uci -q get network.iphone >/dev/null || exit 0
+uci set network.iphone.device="$INTERFACE"
+uci commit network
+ubus call network reload

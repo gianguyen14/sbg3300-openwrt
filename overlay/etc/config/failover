@@ -1,0 +1,18 @@
+config failover 'main'
+	option enabled '1'
+	# giây: mất bao lâu thì sang 4G, có lại bao lâu thì về
+	option detect '5'
+	option recover '15'
+	# Telegram: để trống thì không báo
+	option telegram_token ''
+	option telegram_chat ''
+	# Claude API: để trống thì không có agent
+	option api_key ''
+	option model 'claude-opus-5-6'
+	# GW040-NS: để trống thì lấy gateway của wan
+	option gateway ''
+	option gateway_user 'root'
+	# 1: cho agent khởi động lại GW040-NS, tối đa một lần mỗi sự cố
+	option allow_reboot '0'
+	# 1: agent phải được duyệt qua Telegram trước mỗi lệnh tự soạn
+	option confirm '1'

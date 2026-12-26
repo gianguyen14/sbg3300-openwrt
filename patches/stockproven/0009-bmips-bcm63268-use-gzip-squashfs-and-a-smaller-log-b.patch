@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:09:24 +0700
+Subject: [PATCH] bmips: bcm63268: use gzip squashfs and a smaller log buffer
+
+xz takes about four times longer than gzip to unpack on this 400 MHz CPU
+and needs larger buffers. There is room in flash for the larger image.
+---
+ target/linux/bmips/bcm63268/config-6.18 | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/target/linux/bmips/bcm63268/config-6.18 b/target/linux/bmips/bcm63268/config-6.18
+index e8f42520e7..8f7b48dee4 100644
+--- a/target/linux/bmips/bcm63268/config-6.18
++++ b/target/linux/bmips/bcm63268/config-6.18
+@@ -130,6 +130,7 @@ CONFIG_IRQ_WORK=y
+ # CONFIG_LEDS_SERCOMM_MSP430 is not set
+ CONFIG_LIBFDT=y
+ CONFIG_LOCK_DEBUGGING_SUPPORT=y
++CONFIG_LOG_BUF_SHIFT=16
+ CONFIG_LZO_COMPRESS=y
+ CONFIG_LZO_DECOMPRESS=y
+ CONFIG_MDIO_BUS=y
+@@ -267,6 +268,8 @@ CONFIG_SPI_BCM63XX=y
+ CONFIG_SPI_BCM63XX_HSSPI=y
+ CONFIG_SPI_MASTER=y
+ CONFIG_SPI_MEM=y
++# CONFIG_SQUASHFS_XZ is not set
++CONFIG_SQUASHFS_ZLIB=y
+ CONFIG_SWAP_IO_SPACE=y
+ CONFIG_SWPHY=y
+ CONFIG_SYNC_R4K=y
+-- 
+2.47.3
+

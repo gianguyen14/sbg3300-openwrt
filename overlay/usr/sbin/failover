@@ -1,0 +1,118 @@
+#!/bin/sh
+# Theo dõi Internet qua wan (cáp từ GW040-NS). Mất thì chuyển sang iPhone cắm USB và
+# báo Telegram; wan có Internet lại thì chuyển về. failover-agent xử lý sự cố.
+. /lib/functions/network.sh
+
+DIR=/tmp/failover		# down: đang mất wan; queue: tin chưa gửi được
+METRIC=5			# thấp hơn metric của wan (10)
+route= since= failing= working= wan= turn=0
+
+seconds() {
+	local v
+	v="$(uci -q get failover.main.$1)"
+	case "$v" in '' | *[!0-9]*) v=$2 ;; esac
+	echo "$v"
+}
+DETECT=$(seconds detect 5)		# mất liên tục bấy nhiêu giây thì chuyển sang iPhone
+RECOVER=$(seconds recover 15)	# có lại liên tục bấy nhiêu giây thì chuyển về
+
+say() {
+	logger -t failover "$1"
+	failover-agent queue "$1"
+}
+
+now() { cut -d. -f1 /proc/uptime; }
+
+# online <card> <giây chờ>: bình thường chỉ tốn một ping
+online() {
+	local a b ok=1
+	[ -n "$1" ] || return 1
+	ping -c 1 -W "$2" -I "$1" 1.1.1.1 >/dev/null 2>&1 && return 0
+	ping -c 1 -W "$2" -I "$1" 8.8.8.8 >/dev/null 2>&1 & a=$!
+	ping -c 1 -W "$2" -I "$1" 9.9.9.9 >/dev/null 2>&1 & b=$!
+	wait $a && ok=0
+	wait $b && ok=0
+	return $ok
+}
+
+unplugged() {
+	[ "$(cat "/sys/class/net/${wan:-wan}/carrier" 2>/dev/null)" != 1 ]
+}
+
+# usbmuxd (ghép đôi với iPhone) chỉ chạy khi có iPhone, để đỡ tốn RAM
+pairing() {
+	if grep -qsi '^05ac$' /sys/bus/usb/devices/*/idVendor; then
+		/etc/init.d/usbmuxd running || /etc/init.d/usbmuxd start
+	else
+		! /etc/init.d/usbmuxd running || /etc/init.d/usbmuxd stop
+	fi
+}
+
+unroute() {
+	[ -z "$route" ] || ip route del $route 2>/dev/null
+	rm -f $DIR/iphone
+	route=
+}
+
+# iPhone cắm lúc nào cũng được: gọi lại mỗi vòng khi wan đang mất
+use_iphone() {
+	local dev= gw= want
+	# iPhone rút ra hay tắt chia sẻ thì kernel tự bỏ đường này
+	[ -n "$route" ] && ip route show default | grep -q "metric $METRIC *$" && return 0
+	network_flush_cache
+	network_get_device dev iphone
+	network_get_gateway gw iphone
+	if [ -z "$dev" ] || [ -z "$gw" ]; then
+		[ -z "$route" ] || say "iPhone không còn chia sẻ mạng."
+		unroute
+		return 1
+	fi
+	want="default via $gw dev $dev metric $METRIC"
+	unroute
+	online "$dev" 2 || return 1
+	ip route add $want || return 1
+	route="$want"
+	say "Đã chuyển sang 4G của iPhone."
+	: >$DIR/iphone		# agent bắt đầu xử lý
+}
+
+stop() {
+	unroute
+	rm -f $DIR/down $DIR/iphone
+	exit 0
+}
+
+mkdir -p -m 700 $DIR
+rm -f $DIR/down $DIR/iphone
+trap stop TERM INT
+
+while :; do
+	if [ -n "$failing" ] || [ -e $DIR/down ]; then sleep 1 & else sleep 2 & fi
+	wait $!
+	[ $((turn % 5)) -ne 0 ] || pairing
+	turn=$((turn + 1))
+	[ -n "$wan" ] || { network_flush_cache; network_get_device wan wan; }
+	now=$(now)
+	if ! unplugged && online "$wan" 1; then
+		failing= working=${working:-$now}
+	else
+		failing=${failing:-$now} working= wan=
+	fi
+	if [ ! -e $DIR/down ]; then
+		# rút cáp hoặc GW040-NS tắt điện thì khỏi chờ
+		if [ -n "$failing" ] && { unplugged || [ $(($(now) - failing)) -ge $DETECT ]; }; then
+			: >$DIR/down
+			since=$failing
+			say "Mất Internet qua GW040-NS."
+			use_iphone
+			[ -n "$route" ] || say "Chưa có 4G dự phòng: cắm iPhone vào cổng USB và bật Điểm truy cập cá nhân."
+		fi
+	elif [ -n "$working" ] && [ $(($(now) - working)) -ge $RECOVER ]; then
+		unroute
+		rm -f $DIR/down
+		say "GW040-NS có Internet lại, đã chuyển về. Mất khoảng $((($(now) - since + 59) / 60)) phút."
+	else
+		use_iphone
+	fi
+	[ ! -s $DIR/queue ] || { [ -e $DIR/down ] && [ -z "$route" ]; } || failover-agent flush
+done

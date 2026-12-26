@@ -1,0 +1,17 @@
+{
+	"failover": {
+		"description": "4G dự phòng và trợ lý Telegram",
+		"read": {
+			"file": { "/usr/sbin/failover-agent status": [ "exec" ] },
+			"uci": [ "failover" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/failover-agent chats": [ "exec" ],
+				"/usr/sbin/failover-agent check": [ "exec" ],
+				"/usr/sbin/failover-agent key": [ "exec" ]
+			},
+			"uci": [ "failover" ]
+		}
+	}
+}
