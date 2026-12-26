@@ -1,4 +1,4 @@
-name: Stock proof T0
+name: Kiểm cú pháp tools
 on:
   push:
     paths: ["tools/**", ".github/workflows/stock-proof.yml"]
@@ -6,14 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  t0:
+  syntax:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: pip install --user unicorn pyelftools
-      - run: python3 tools/proof.py --level T0
-      - name: Nạp và boot chính firmware gốc trên mô hình bootloader
-        run: python3 tools/proof.py --level T2 --image 'V1.01(AADY.9)C0.bin'
+      # Bộ test cần firmware gốc của Zyxel, không nằm trong Git: chạy tại máy
+      # bằng tools/proof.py.
+      - run: python3 -m compileall -q tools
+      - run: bash -n tools/*.sh
