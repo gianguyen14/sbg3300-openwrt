@@ -255,6 +255,12 @@ def t4_failover(x):
         got["có lại: wan"] = v.wait("[ ! -e /tmp/failover/down ] && " + first % "wan", 60)
         got["usbmuxd tắt khi không có iPhone"] = v.sh("pidof usbmuxd")[0] != 0
         got["agent tắt khi chưa có key"] = v.sh("pgrep -f 'failover-agent serve'")[0] != 0
+        # LuCI bỏ giá trị mặc định khỏi file, nên provider có thể trống
+        v.sh("uci delete failover.main.provider; uci set failover.main.custom_model=x; uci set failover.main.base_url=http://127.0.0.1:9; "
+             "uci commit failover; /etc/init.d/failover restart; sleep 2")
+        v.sh("printf '#!/bin/sh\\necho \"$@\" >> /tmp/urls\\nexit 4\\n' > /bin/uclient-fetch; failover-agent check")
+        got["provider trống: dùng API tự chọn"] = v.sh("pgrep -f 'failover-agent serve'")[0] == 0 \
+            and v.sh("grep -q 127.0.0.1:9/chat /tmp/urls && ! grep -q anthropic /tmp/urls")[0] == 0
     finally:
         v.sh("mv /bin/ping.real /bin/ping; mv /bin/uf.real /bin/uclient-fetch; rm -f /tmp/web_ok; ip link del eth1; ip route del default dev wan; rm -f /tmp/wan_ok")
     return Row("không so với bản gốc", "đúng cả", got, all(got.values()))

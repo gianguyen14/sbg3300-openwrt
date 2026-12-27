@@ -481,7 +481,8 @@ const custom = {
 
 	check: function() {
 		let r = this.post({ messages: [ { role: "user", content: "Trả lời đúng một chữ: ok" } ] }, 12);
-		if (!r.failed || !r.http)
+		// có nơi (OpenRouter) cho xem danh sách model mà không cần key, nên 401 là sai key luôn
+		if (!r.failed || !r.http || r.http == 401)
 			return r.failed;
 		// xem danh sách model để biết sai key hay sai tên model
 		let list = request(`${rtrim(conf.base_url, "/")}/models`,
@@ -495,7 +496,8 @@ const custom = {
 	},
 };
 
-const api = conf.provider == "custom" ? custom : claude;
+// LuCI không lưu giá trị mặc định, nên để trống nghĩa là custom
+const api = conf.provider == "claude" ? claude : custom;
 
 function ask(messages) {
 	let r;

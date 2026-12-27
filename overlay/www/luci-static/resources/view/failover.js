@@ -105,6 +105,7 @@ return view.extend({
 		o.value('custom', 'Tự chọn (API kiểu OpenAI)');
 		o.value('claude', 'Claude');
 		o.default = 'custom';
+		o.rmempty = false;
 		o = s.taboption('agent', form.Value, 'base_url', 'Địa chỉ API',
 			'Chọn sẵn hoặc tự điền. Với Ollama, thay bằng địa chỉ máy tính đang chạy nó.');
 		o.value('https://generativelanguage.googleapis.com/v1beta/openai', 'Google Gemini');
