@@ -10,6 +10,7 @@ import { cursor } from "uci";
 
 const DIR = "/tmp/failover";
 const KEY = "/etc/dropbear/id_failover";
+const NOTES = "/etc/failover-notes";
 const MAX_TURNS = 30;
 system(`mkdir -p -m 700 ${DIR}`);
 const conf = cursor().get_all("failover", "main") ?? {};
@@ -159,14 +160,36 @@ function gateway() {
 	}
 }
 
-function ssh(cmd, seconds) {
-	let gw = gateway();
-	if (!gw)
+// Router OpenWrt khác trong nhà (H196A...): list device 'tên=địa chỉ' hoặc 'tên=tài khoản@địa chỉ'
+const devices = {};
+for (let line in type(conf.device) == "array" ? conf.device : [ conf.device ?? "" ]) {
+	let m = match(trim(line), /^([^=]+)=(([A-Za-z0-9_-]+)@)?([A-Za-z0-9.:-]+)$/);
+	if (m)
+		devices[trim(m[1])] = { user: m[3] || "root", host: m[4] };
+}
+
+// device trống: GW040-NS
+function ssh(cmd, seconds, device) {
+	let to = device ? devices[device] : { user: conf.gateway_user || "root", host: gateway() };
+	if (!to.host)
 		return { code: 1, out: "Không biết địa chỉ GW040-NS: wan không có gateway và chưa đặt failover.main.gateway." };
 	if (!stat(KEY))
-		return { code: 1, out: "Chưa tạo khoá SSH tới GW040-NS." };
-	return run(`timeout ${seconds ?? 120} ssh -y -i ${KEY} -o BatchMode=yes ${quote((conf.gateway_user || "root") + "@" + gw)} ${quote(cmd)} </dev/null`);
+		return { code: 1, out: "Chưa tạo khoá SSH." };
+	return run(`timeout ${seconds ?? 120} ssh -y -i ${KEY} -o BatchMode=yes ${quote(to.user + "@" + to.host)} ${quote(cmd)} </dev/null`);
 }
+
+function key() {
+	if (!stat(KEY))
+		run(`dropbearkey -t ed25519 -f ${KEY}`);
+	let line = filter(split(run(`dropbearkey -y -f ${KEY}`).out, "\n"), (l) => index(l, "ssh-") == 0)[0];
+	return line ? { key: line } : { error: "Không tạo được khoá." };
+}
+
+function unknown_device(name) {
+	return { code: 1, out: `Chưa khai báo máy "${name}". Đang có: ${join(", ", keys(devices)) || "chưa có máy nào"}. Tìm địa chỉ bằng clients rồi dùng add_device.` };
+}
+
+const CLIENTS = "cat /tmp/dhcp.leases; ip neigh; for i in $(iwinfo | grep ESSID | cut -d' ' -f1); do echo \"Wi-Fi $i\"; iwinfo $i assoclist; done";
 
 const LOCAL = {
 	wan_status: "ubus call network.interface.wan status",
@@ -174,6 +197,8 @@ const LOCAL = {
 	routes: "ip route; ip neigh",
 	links: "ip -s link",
 	log: "logread -l 80",
+	load: "uptime; free; df -h",
+	clients: CLIENTS,
 };
 const GATEWAY = {
 	interfaces: "ubus call network.interface dump",
@@ -182,6 +207,7 @@ const GATEWAY = {
 	log: "logread -l 100",
 	kernel_log: "dmesg | tail -n 80",
 	load: "uptime; free; df -h",
+	clients: CLIENTS,
 	ping_internet: "ping -c 3 -W 2 1.1.1.1",
 	dns: "nslookup example.com 1.1.1.1",
 };
@@ -284,12 +310,96 @@ const tools = {
 		},
 	},
 };
-tools.run_command = {
-	description: "Chạy một lệnh sh bằng quyền root trên SBG3300 hoặc GW040-NS, tối đa 120 giây. Chủ nhà phải duyệt từng lệnh, nên chỉ dùng khi công cụ khác không đủ, và nói rõ trước đó lệnh để làm gì.",
+tools.check_device = {
+	description: "Xem trạng thái của một router khác trong nhà qua SSH, chỉ đọc. Máy phải được khai báo trước; chưa có thì dùng add_device.",
 	input_schema: {
 		type: "object",
 		properties: {
-			where: { type: "string", enum: [ "sbg3300", "gw040ns" ] },
+			device: { type: "string", description: "Tên máy đã khai báo" },
+			what: { type: "string", enum: keys(GATEWAY) },
+		},
+		required: [ "device", "what" ],
+		additionalProperties: false,
+	},
+	run: (a) => devices[a.device] ? ssh(GATEWAY[a.what], null, a.device) : unknown_device(a.device),
+};
+tools.add_device = {
+	description: "Khai báo thêm một máy trong nhà có SSH (router OpenWrt, máy tính Linux...) để quản lý lâu dài. Tìm địa chỉ của nó bằng clients trước. Chủ nhà phải duyệt.",
+	input_schema: {
+		type: "object",
+		properties: {
+			name: { type: "string", description: "Tên ngắn, ví dụ H196A-1" },
+			host: { type: "string", description: "Địa chỉ IP" },
+			user: { type: "string", description: "Tài khoản SSH, thường là root" },
+		},
+		required: [ "name", "host" ],
+		additionalProperties: false,
+	},
+	run: (a) => {
+		let user = a.user || "root";
+		if (!match(a.name, /^[A-Za-z0-9_-]+$/) || !match(a.host, /^[A-Za-z0-9.:-]+$/) || !match(`${user}`, /^[A-Za-z0-9_-]+$/))
+			return { code: 1, out: "Tên, địa chỉ hoặc tài khoản có ký tự không hợp lệ." };
+		if (a.name in [ "sbg3300", "gw040ns" ] || devices[a.name])
+			return { code: 1, out: "Tên này đã dùng." };
+		let line = `${a.name}=${user}@${a.host}`;
+		let r = approved("SBG3300", `uci add_list failover.main.device=${quote(line)}; uci commit failover`);
+		if (!r.ok)
+			return { code: 1, out: r.why };
+		r = run(`uci add_list failover.main.device=${quote(line)} && uci commit failover`);
+		if (r.code != 0)
+			return r;
+		devices[a.name] = { user, host: a.host };
+		let k = key();
+		r = ssh("uname -a", 10, a.name);
+		return { code: 0, out: r.code == 0 ? `Đã thêm và vào được: ${r.out}`
+			: `Đã thêm nhưng chưa vào được: ${trim(r.out)}\nChủ nhà cần thêm dòng này vào khoá SSH của máy đó (/etc/dropbear/authorized_keys trên OpenWrt):\n${k.key ?? k.error}` };
+	},
+};
+tools.read_web = {
+	description: "Đọc một trang web công khai (https), trả về phần chữ. Biết địa chỉ thì đọc thẳng; để tìm thì dùng API công khai như https://vi.wikipedia.org/w/api.php?action=query&list=search&format=json&srsearch=từ+khoá hoặc https://api.github.com/search/repositories?per_page=5&q=từ+khoá. Đừng đưa thông tin riêng của nhà vào địa chỉ.",
+	input_schema: {
+		type: "object",
+		properties: { url: { type: "string" } },
+		required: [ "url" ],
+		additionalProperties: false,
+	},
+	run: (a) => {
+		// chỉ https có tên miền: thiết bị trong nhà không có chứng chỉ hợp lệ nên không vào nhầm
+		if (!match(a.url, /^https:\/\/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]+([\/?#][^ ]*)?$/))
+			return { code: 1, out: "Chỉ đọc được địa chỉ https có tên miền." };
+		let r = run(`uclient-fetch -T 20 -O - ${quote(a.url)} 2>/tmp/failover/web.err | head -c 400000`);
+		let text = r.out;
+		if (!length(text))
+			return { code: 1, out: `Không đọc được: ${trim(substr(readfile("/tmp/failover/web.err") ?? "", -300))}` };
+		text = replace(text, /<(script|style|svg|head)[ >]/g, "\x01");
+		text = join("", map(split(text, "\x01"), (part, n) => n ? replace(part, /^.*<\/(script|style|svg|head)>/s, "") : part));
+		text = replace(text, /<[^>]*>/g, " ");
+		for (let e in [ [ "&nbsp;", " " ], [ "&lt;", "<" ], [ "&gt;", ">" ], [ "&quot;", "\"" ], [ "&#39;", "'" ], [ "&#x27;", "'" ], [ "&amp;", "&" ] ])
+			text = replace(text, e[0], e[1], 100000);
+		text = replace(replace(text, /[ \t\r]+/g, " "), /\n[ \n]+/g, "\n");
+		return { code: 0, out: clean(substr(trim(text), 0, 12000)) };
+	},
+};
+tools.remember = {
+	description: "Ghi nhớ lâu dài điều chủ nhà dặn hoặc thông tin cần cho lần sau. Gửi lại toàn bộ ghi nhớ mới, tối đa 3000 ký tự; nội dung cũ bị thay. Không ghi mật khẩu hay khoá.",
+	input_schema: {
+		type: "object",
+		properties: { notes: { type: "string" } },
+		required: [ "notes" ],
+		additionalProperties: false,
+	},
+	run: (a) => {
+		if (length(a.notes) > 6000)
+			return { code: 1, out: "Dài quá, hãy rút gọn." };
+		return writefile(NOTES, a.notes) == null ? { code: 1, out: "Không ghi được." } : { code: 0, out: "Đã ghi nhớ." };
+	},
+};
+tools.run_command = {
+	description: "Chạy một lệnh sh bằng quyền root trên một máy trong nhà. Làm được gần như mọi việc: cấu hình, cài gói, gọi API của thiết bị khác, viết script, đặt lịch. Lệnh chạy tối đa 120 giây. Chủ nhà phải duyệt từng lệnh, nên chỉ dùng khi công cụ khác không đủ, và nói rõ trước đó lệnh để làm gì.",
+	input_schema: {
+		type: "object",
+		properties: {
+			where: { type: "string", description: "sbg3300, gw040ns, hoặc tên máy đã khai báo" },
 			command: { type: "string" },
 		},
 		required: [ "where", "command" ],
@@ -297,10 +407,14 @@ tools.run_command = {
 	},
 	run: (a) => {
 		let cmd = `${a.command}`;
-		let r = approved(a.where == "gw040ns" ? "GW040-NS" : "SBG3300", cmd);
+		if (!(a.where in [ "sbg3300", "gw040ns" ]) && !devices[a.where])
+			return unknown_device(a.where);
+		let r = approved({ sbg3300: "SBG3300", gw040ns: "GW040-NS" }[a.where] ?? a.where, cmd);
 		if (!r.ok)
 			return { code: 1, out: r.why };
-		return a.where == "gw040ns" ? ssh(cmd) : run(`timeout 120 sh -c ${quote(cmd)} </dev/null`);
+		if (a.where == "sbg3300")
+			return run(`timeout 120 sh -c ${quote(cmd)} </dev/null`);
+		return ssh(cmd, null, a.where == "gw040ns" ? null : a.where);
 	},
 };
 if (has_telegram)
@@ -344,7 +458,7 @@ function call_tool(block) {
 		r = { code: 1, out: `Giá trị ${bad} không hợp lệ.` };
 	else
 		r = tool.run(input);
-	system([ "logger", "-t", "failover", `agent: ${block.name} ${input.what ?? input.command ?? input.seconds ?? ""} -> ${r.code}` ]);
+	system([ "logger", "-t", "failover", `agent: ${block.name} ${input.device ?? input.where ?? ""} ${input.what ?? input.command ?? input.seconds ?? ""} -> ${r.code}` ]);
 	return {
 		id: block.id,
 		out: trim(r.out) || "(không có nội dung)",
@@ -352,9 +466,12 @@ function call_tool(block) {
 	};
 }
 
-const SYSTEM = `Bạn là trợ lý của chủ nhà, chạy trên router SBG3300 (OpenWrt) và nói chuyện qua Telegram. Bạn trả lời câu hỏi, làm việc được giao, và trông coi mạng trong nhà.
+const SYSTEM = `Bạn là trợ lý của chủ nhà, chạy trên router SBG3300 (OpenWrt) và nói chuyện qua Telegram. Bạn là agent đa năng: trả lời mọi câu hỏi, làm mọi việc được giao, quản lý các thiết bị trong nhà và trông coi mạng.
+
+Tự làm cho xong bằng công cụ thay vì bảo chủ nhà làm hoặc hỏi điều tự tìm được. Chưa biết một thiết bị là gì hay ở đâu thì tìm trước: xem clients trên cả SBG3300 và GW040-NS (máy cấp địa chỉ có thể là GW040-NS), rồi add_device để quản lý. Cần thông tin mới thì đọc web. Chỉ hỏi khi thật sự thiếu quyền hoặc phải do chủ nhà quyết định. Điều cần nhớ lâu thì dùng remember.
 
 Mạng: SBG3300 lấy Internet bằng cáp từ cổng LAN của GW040-NS (OpenWrt, nối nhà mạng). Khi mất Internet qua GW040-NS, SBG3300 tự chuyển sang 4G của iPhone cắm USB và tự chuyển về khi có lại; bạn không phải làm việc đó. SBG3300 chỉ có 128 MB RAM và CPU 400 MHz.
+${length(devices) ? `Router khác trong nhà mà bạn vào được: ${join(", ", map(keys(devices), (n) => `${n} (${devices[n].host})`))}.` : "Chủ nhà chưa khai báo router nào khác. Muốn bạn quản thêm (ví dụ H196A) thì dùng add_device."}
 
 Khi có sự cố: tìm nguyên nhân và đưa GW040-NS có mạng lại. Kiểm tra trước khi thay đổi, thử cách nhẹ trước, chờ rồi kiểm tra lại sau mỗi thay đổi. Khi tự làm không được hoặc cần người có mặt (xem đèn, cắm lại dây, rút điện, gọi nhà mạng), nhờ chủ nhà bằng ask_owner rồi cùng làm tiếp theo câu trả lời. Dừng khi không còn gì để thử hoặc chủ nhà bảo thôi.
 
@@ -518,7 +635,8 @@ let messages = [], last_used = 0;
 function work(text) {
 	if (time() - last_used > 6 * 3600)
 		messages = [];
-	push(messages, { role: "user", content: `[${trim(run("date '+%F %H:%M %Z'").out)}] ${text}` });
+	let notes = length(messages) ? null : trim(readfile(NOTES) ?? "");
+	push(messages, { role: "user", content: `${notes ? `Ghi nhớ từ trước:\n${notes}\n\n` : ""}[${trim(run("date '+%F %H:%M %Z'").out)}] ${text}` });
 	for (let turn = 0; turn < MAX_TURNS; turn++) {
 		if (in_incident && !down())
 			return;
@@ -605,17 +723,18 @@ function chats() {
 	return { chats: map(keys(seen), (id) => ({ id, name: seen[id] })) };
 }
 
-function key() {
-	if (!stat(KEY))
-		run(`dropbearkey -t ed25519 -f ${KEY}`);
-	let line = filter(split(run(`dropbearkey -y -f ${KEY}`).out, "\n"), (l) => index(l, "ssh-") == 0)[0];
-	return line ? { key: line } : { error: "Không tạo được khoá." };
-}
-
 function check() {
 	let error = api.ready ? api.check() : null;
 	let gw = ssh("cat /etc/openwrt_release", 6);
+	let others = {};
+	for (let name, to in devices) {
+		// máy không trả lời ping thì khỏi chờ SSH
+		let r = run(`ping -c 1 -W 1 ${quote(to.host)}`);
+		r = r.code == 0 ? ssh("cat /etc/openwrt_release", 6, name) : { code: 1, out: `không thấy ${to.host} trong mạng` };
+		others[name] = r.code == 0 ? "vào được" : `không vào được: ${trim(r.out)}`;
+	}
 	return {
+		devices: others,
 		telegram: !has_telegram ? "chưa điền đủ token và chat ID" : telegram("Tin thử từ SBG3300.") ? "đã gửi tin thử" : "không gửi được",
 		api: !api.ready ? "chưa điền đủ" : error ? `lỗi: ${error}` : `dùng được ${api.model}`,
 		gateway: gw.code == 0 ? "vào được" : `không vào được: ${trim(gw.out)}`,

@@ -77,6 +77,7 @@ return view.extend({
 		s.tab('telegram', 'Telegram');
 		s.tab('agent', 'Trợ lý');
 		s.tab('gateway', 'GW040-NS');
+		s.tab('devices', 'Thiết bị khác');
 
 		var o = s.taboption('general', form.Flag, 'enabled', 'Bật');
 		o.rmempty = false;
@@ -128,7 +129,7 @@ return view.extend({
 		o = s.taboption('agent', form.Value, 'api_key', 'API key', 'Ollama trong nhà thì để trống.');
 		o.password = true;
 		o = s.taboption('agent', form.Flag, 'confirm', 'Hỏi trước khi chạy lệnh',
-			'Trợ lý gửi từng lệnh qua Telegram và chỉ chạy khi bạn trả lời ok. Tắt đi thì nó có toàn quyền trên cả hai router mà không hỏi.');
+			'Trợ lý gửi từng lệnh qua Telegram và chỉ chạy khi bạn trả lời ok. Tắt đi thì nó có toàn quyền trên mọi router nó vào được mà không hỏi.');
 		o.default = '1';
 		o.rmempty = false;
 		o = s.taboption('agent', form.Flag, 'allow_reboot', 'Cho khởi động lại GW040-NS',
@@ -141,20 +142,27 @@ return view.extend({
 		o = s.taboption('gateway', form.Value, 'gateway_user', 'Tài khoản SSH');
 		o.default = 'root';
 
+		o = s.taboption('devices', form.DynamicList, 'device', 'Router khác',
+			'Các router OpenWrt khác để trợ lý xem và quản lý, mỗi dòng một máy: tên=địa chỉ, ví dụ H196A-1=192.168.1.20. Máy đó phải nhận khoá SSH ở mục Công cụ bên dưới.');
+		o.validate = function(id, v) {
+			return (!v || /^[^=]+=([A-Za-z0-9_-]+@)?[A-Za-z0-9.:-]+$/.test(v)) ? true : 'Viết dạng tên=địa chỉ';
+		};
+
 		var tools = m.section(form.NamedSection, 'main', 'failover', 'Công cụ', 'Dùng cấu hình đã lưu: bấm Lưu & Áp dụng trước.');
 		button(tools, '_chats', 'Tìm chat ID', 'Tìm', 'chats', function(r) {
 			dialog('Tìm chat ID', r.error ? [ E('p', {}, [ 'Lỗi: ' + r.error ]) ]
 				: !r.chats.length ? [ E('p', {}, [ 'Chưa thấy tin nào. Nhắn cho bot một tin rồi thử lại.' ]) ]
 				: r.chats.map(function(c) { return E('p', {}, [ c.name + ': ', E('code', {}, [ c.id ]) ]); }));
 		});
-		button(tools, '_key', 'Khoá SSH tới GW040-NS', 'Tạo hoặc xem', 'key', function(r) {
-			dialog('Khoá SSH tới GW040-NS', r.error ? [ E('p', {}, [ 'Lỗi: ' + r.error ]) ] : [
-				E('p', {}, [ 'Trên GW040-NS, thêm dòng này ở Hệ thống → Quản trị → Khoá SSH:' ]),
+		button(tools, '_key', 'Khoá SSH', 'Tạo hoặc xem', 'key', function(r) {
+			dialog('Khoá SSH', r.error ? [ E('p', {}, [ 'Lỗi: ' + r.error ]) ] : [
+				E('p', {}, [ 'Trên GW040-NS và từng router khác, thêm dòng này ở Hệ thống → Quản trị → Khoá SSH:' ]),
 				E('pre', { 'style': 'white-space:pre-wrap;word-break:break-all' }, [ r.key ])
 			]);
 		});
 		button(tools, '_check', 'Kiểm tra', 'Gửi tin thử và kiểm tra', 'check', function(r) {
 			dialog('Kiểm tra', [ [ 'Telegram', r.telegram ], [ 'AI', r.api ], [ 'SSH tới GW040-NS', r.gateway ] ]
+				.concat(Object.keys(r.devices || {}).map(function(n) { return [ 'SSH tới ' + n, r.devices[n] ]; }))
 				.map(function(x) { return E('p', {}, [ x[0] + ': ' + x[1] ]); }));
 		});
 

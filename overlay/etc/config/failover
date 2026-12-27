@@ -15,6 +15,8 @@ config failover 'main'
 	# GW040-NS: để trống thì lấy gateway của wan
 	option gateway ''
 	option gateway_user 'root'
+	# router OpenWrt khác cho trợ lý quản lý, mỗi máy một dòng
+	#list device 'H196A-1=192.168.1.20'
 	# 1: cho agent khởi động lại GW040-NS, tối đa một lần mỗi sự cố
 	option allow_reboot '0'
 	# 1: agent phải được duyệt qua Telegram trước mỗi lệnh tự soạn
