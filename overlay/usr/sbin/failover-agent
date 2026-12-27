@@ -58,6 +58,43 @@ const HTTP_ERRORS = {
 	"429": "hết lượt hoặc gọi quá nhanh, đợi rồi thử lại",
 };
 
+// Ghép trả lời dạng dòng (SSE) của API kiểu OpenAI lại thành một trả lời thường.
+// null nếu không phải dạng này, failed nếu đứt giữa chừng.
+function join_stream(text) {
+	let m = { role: "assistant", content: "" }, calls = [], usage, finish, seen;
+	for (let line in split(text, "\n")) {
+		if (index(line, "data:") != 0)
+			continue;
+		seen = true;
+		let d;
+		try { d = json(trim(substr(line, 5))); } catch (e) { continue; }	// [DONE]
+		if (d.error)
+			return { http: +d.error.code || 500, failed: substr(`${d.error.message ?? "máy chủ báo lỗi"}`, 0, 200) };
+		usage = d.usage ?? usage;
+		let c = d.choices?.[0];
+		finish = c?.finish_reason ?? finish;
+		m.content += c?.delta?.content ?? "";
+		for (let t in c?.delta?.tool_calls ?? []) {
+			// có nơi không gửi index: mỗi lần có tên là một lời gọi mới
+			let i = t.index ?? (t.function?.name ? length(calls) : max(length(calls) - 1, 0));
+			let old = calls[i] ?? { type: "function", function: { name: "", arguments: "" } };
+			calls[i] = { ...old, ...t, id: t.id || old.id, type: "function", function: {
+				name: old.function.name || t.function?.name,
+				arguments: old.function.arguments + (t.function?.arguments ?? ""),
+			} };
+			delete calls[i].index;
+		}
+	}
+	if (!seen)
+		return null;
+	if (!finish)
+		return { failed: "máy chủ ngắt kết nối giữa chừng" };
+	calls = filter(calls, (t) => t != null);
+	if (length(calls))
+		m.tool_calls = calls;
+	return { choices: [ { message: m, finish_reason: finish } ], usage };
+}
+
 // body null thì gửi GET. Trả về object JSON hoặc { failed: lý do, http: mã }. Header để trong argv: chỉ root trên máy này thấy.
 function request(url, headers, body, timeout) {
 	let tmp = `${DIR}/req.${split(readfile("/proc/self/stat"), " ")[0]}`;
@@ -72,6 +109,9 @@ function request(url, headers, body, timeout) {
 	let text = readfile(`${tmp}.out`);
 	unlink(tmp);
 	unlink(`${tmp}.out`);
+	let whole = body?.stream ? join_stream(text ?? "") : null;
+	if (whole && (r.code == 0 || !whole.failed || whole.http))
+		return whole;
 	if (r.code != 0) {
 		let http = match(r.out, /HTTP error ([0-9]+)/)?.[1];
 		if (http)
@@ -542,13 +582,15 @@ const claude = {
 const custom = {
 	ready: !!(conf.base_url && conf.custom_model),
 	max_tokens: 20000,		// gói miễn phí thường giới hạn token mỗi phút
-	model: conf.custom_model,
+	// nhiều model cách nhau bằng dấu phẩy: cái đầu hỏng thì dùng cái sau
+	models: filter(map(split(conf.custom_model ?? "", ","), (m) => trim(m)), (m) => length(m)),
+	model: trim(split(conf.custom_model ?? "", ",")[0]),
 
 	post: function(body, timeout) {
 		let r = request(`${rtrim(conf.base_url ?? "", "/")}/chat/completions`, [
 			"Content-Type: application/json",
 			...(conf.api_key ? [ `Authorization: Bearer ${conf.api_key}` ] : []),
-		], { model: this.model, ...body }, timeout);
+		], { model: this.model, stream: true, ...body }, timeout);
 		if (r.failed)
 			return r;
 		return r.choices?.[0]?.message ? r : { failed: substr(r.error?.message ?? "API trả lời lạ", 0, 200) };
@@ -567,7 +609,7 @@ const custom = {
 					parameters: schema,
 				} };
 			}),
-		}, 300);
+		}, 120);		// tính từ lần cuối nhận được dữ liệu
 		if (r.failed)
 			return r;
 		let m = r.choices[0].message, calls = m.tool_calls ?? [];
@@ -588,7 +630,7 @@ const custom = {
 				return { id: c.id, name: c.function.name, input };
 			}),
 			stop: !length(calls) && why in [ "length", "content_filter" ] ? why : null,
-			tokens: r.usage?.prompt_tokens ?? 0,
+			tokens: r.usage?.prompt_tokens ?? length(sprintf("%J", messages)) / 3,
 		};
 	},
 
@@ -617,12 +659,25 @@ const custom = {
 const api = conf.provider == "claude" ? claude : custom;
 
 function ask(messages) {
-	let r;
+	let r, models = api.models ?? [ api.model ];
 	for (let delay in [ 0, 15, 60 ]) {
+		let retry = false;
 		system(`sleep ${delay}`);
-		r = api.send(messages);
-		// 4xx (trừ 429) thử lại cũng vậy
-		if (!r.failed || (r.http >= 400 && r.http < 500 && r.http != 429))
+		for (let m in models) {
+			api.model = m;
+			r = api.send(messages);
+			if (!r.failed) {
+				// lần sau bắt đầu từ model đang chạy được
+				if (api.models)
+					api.models = [ m, ...filter(models, (x) => x != m) ];
+				return r;
+			}
+			system([ "logger", "-t", "failover", `agent: ${m}: ${r.failed}` ]);
+			// 4xx (trừ 429) thử lại cũng vậy
+			if (!(r.http >= 400 && r.http < 500 && r.http != 429))
+				retry = true;
+		}
+		if (!retry)
 			break;
 	}
 	return r;
@@ -643,8 +698,10 @@ function work(text) {
 		let r = ask(messages);
 		last_used = time();
 		if (r.failed) {
-			messages = [];
-			return say(`Agent không gọi được API: ${substr(r.failed, 0, 200)}`);
+			// lỗi mạng hay máy chủ thì giữ cuộc trò chuyện để nhắn tiếp được; yêu cầu bị từ chối thì bỏ
+			if (r.http >= 400 && r.http < 500 && r.http != 429)
+				messages = [];
+			return say(`Agent không gọi được API: ${substr(r.failed, 0, 200)}. Nhắn "tiếp" để thử lại.`);
 		}
 		if (r.stop) {
 			messages = [];

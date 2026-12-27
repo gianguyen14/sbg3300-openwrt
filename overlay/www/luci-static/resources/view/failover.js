@@ -118,7 +118,7 @@ return view.extend({
 			return (!v || /^https?:\/\/[^\s]+$/.test(v)) ? true : 'Địa chỉ bắt đầu bằng http:// hoặc https://';
 		};
 		o = s.taboption('agent', form.Value, 'custom_model', 'Tên model',
-			'Chép đúng tên từ trang của nhà cung cấp. Model phải hỗ trợ gọi công cụ (tool calling). Để trống thì không có trợ lý.');
+			'Chép đúng tên từ trang của nhà cung cấp. Model phải hỗ trợ gọi công cụ (tool calling). Điền nhiều model cách nhau bằng dấu phẩy thì cái trước hỏng sẽ dùng cái sau. Để trống thì không có trợ lý.');
 		o.depends('provider', 'custom');
 		o = s.taboption('agent', form.ListValue, 'model', 'Model');
 		o.value('claude-haiku-5-5', 'Haiku 5.5 (rẻ nhất)');

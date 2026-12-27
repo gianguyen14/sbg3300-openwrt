@@ -47,7 +47,7 @@ Trợ lý quản được thêm các router chạy OpenWrt khác, ví dụ H196A
 
 Thẻ **Trợ lý → Dùng AI của**:
 
-- **Tự chọn**: mọi nơi có API kiểu OpenAI (`/chat/completions`) và hỗ trợ gọi công cụ, như Google Gemini, Groq, OpenRouter, hoặc Ollama chạy trên máy tính trong nhà. Chọn địa chỉ, điền tên model và API key. Các nơi này có gói miễn phí với giới hạn riêng; hết lượt thì agent báo lỗi 429. Ollama không tốn tiền nhưng máy tính phải bật, và SBG3300 phải tới được nó.
+- **Tự chọn**: mọi nơi có API kiểu OpenAI (`/chat/completions`) và hỗ trợ gọi công cụ, như Google Gemini, Groq, OpenRouter, hoặc Ollama chạy trên máy tính trong nhà. Chọn địa chỉ, điền tên model và API key. Các nơi này có gói miễn phí với giới hạn riêng; hết lượt thì agent báo lỗi 429. Model miễn phí hay quá tải, nên điền vài model cách nhau bằng dấu phẩy: cái trước hỏng thì dùng cái sau. Ollama không tốn tiền nhưng máy tính phải bật, và SBG3300 phải tới được nó.
 - **Claude**: tính tiền theo lượt dùng.
 
 Gói miễn phí có thể dùng nội dung bạn gửi để huấn luyện; xem điều khoản của nơi bạn chọn.
