@@ -2,10 +2,11 @@
 // Đo thử sóng thô hai ăng-ten của SBG3300. In số liệu thống kê, không in nội dung gói tin.
 // ucode measure.uc [file samples] [giây mỗi lượt]
 'use strict';
-import { open, writefile, glob } from "fs";
+import { open, writefile, glob, stdout } from "fs";
 
 const FILE = ARGV[0] ?? glob("/sys/bus/bcma/devices/*/samples")[0];
 const SECONDS = +(ARGV[1] ?? 12);
+const READY = +(ARGV[2] ?? 45);		// chờ máy tính nối lại Wi-Fi
 if (!FILE) {
 	print("LOI: driver nay chua co chuc nang thu song.\n");
 	exit(1);
@@ -80,8 +81,14 @@ best ??= 0;
 printf("DUNG %d\n", best);
 setup(best, best ? 100 : 0, best ? 1 : 101);
 
+printf("Bat dau sau %d giay, doi o cho dung yen.\n", READY);
+stdout.flush();
+system(`sleep ${READY}`);
+
 for (let name in [ "1 DUNG YEN", "2 DI TU TRAI SANG PHAI, ROI NGUOC LAI", "3 DUNG YEN", "4 DI TU TRAI SANG PHAI, ROI NGUOC LAI" ]) {
 	printf("== %s (%d giay)\n", name, SECONDS);
+	stdout.flush();
+	system("sleep 3");
 	let start = now(), rows = 0, lost = 0;
 	while (now() - start < SECONDS * 10 && rows < 45) {
 		let t = now() - start, d = take(4040);
@@ -97,4 +104,3 @@ for (let name in [ "1 DUNG YEN", "2 DI TU TRAI SANG PHAI, ROI NGUOC LAI", "3 DUN
 	while (now() - start < SECONDS * 10)
 		system("sleep 1");
 }
-print("XONG\n");
