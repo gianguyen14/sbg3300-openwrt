@@ -1,0 +1,506 @@
+From 0e3547f858257963bb6720c2e100a6eb5fbcf0f0 Mon Sep 17 00:00:00 2001
+From: gianguyen14 <231934554+gianguyen14@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:00:03 +0700
+Subject: [PATCH] mac80211: b43: take raw samples on N-PHY
+
+Add a "samples" file to core rev 22 and later. It returns what the ADCs of
+both receive chains see, as the vendor driver can, to find the direction a
+signal comes from. Nothing changes unless the file is read.
+---
+ ...ke-raw-samples-of-the-receive-chains.patch | 484 ++++++++++++++++++
+ 1 file changed, 484 insertions(+)
+ create mode 100644 package/kernel/mac80211/patches/brcm/965-wifi-b43-N-PHY-take-raw-samples-of-the-receive-chains.patch
+
+diff --git a/package/kernel/mac80211/patches/brcm/965-wifi-b43-N-PHY-take-raw-samples-of-the-receive-chains.patch b/package/kernel/mac80211/patches/brcm/965-wifi-b43-N-PHY-take-raw-samples-of-the-receive-chains.patch
+new file mode 100644
+index 0000000000..d0d8cc68c9
+--- /dev/null
++++ b/package/kernel/mac80211/patches/brcm/965-wifi-b43-N-PHY-take-raw-samples-of-the-receive-chains.patch
+@@ -0,0 +1,484 @@
++Subject: [PATCH] wifi: b43: N-PHY: take raw samples of the receive chains
++
++The MAC of core rev 22 and later can record what the ADCs of all receive
++chains see at 40 Msps, which shows the phase between the antennas. Follow
++what the vendor driver does and offer the samples in the "samples" file of
++the device. Nothing changes unless that file is read.
++
++The capture uses the memory of the TX FIFOs. Hold back new frames, wait for
++those on their way, and stay clear of the frame templates at the start.
++
++---
++--- a/drivers/net/wireless/broadcom/b43/b43.h
+++++ b/drivers/net/wireless/broadcom/b43/b43.h
++@@ -133,6 +133,7 @@
++ #define  B43_TXFIFOCMD_RESET		0x8000
++ #define B43_MMIO_XMTFIFOFLUSH		0x542
++ #define B43_MMIO_XMTFIFOTHRESH		0x544
+++#define B43_MMIO_PSM_CORE_CTL_STS	0x4F0	/* core rev >= 13 only */
++ #define B43_MMIO_XMTFIFORDY		0x546
++ #define B43_MMIO_XMTFIFOPRIRDY		0x548
++ #define B43_MMIO_XMTFIFORQPRI		0x54A
++@@ -156,6 +157,8 @@
++ #define B43_MMIO_TSF_2			0x636	/* core rev < 3 only */
++ #define B43_MMIO_TSF_3			0x638	/* core rev < 3 only */
++ #define B43_MMIO_RNG			0x65A
+++#define B43_MMIO_TSF_GPT2_CTR_LOW	0x668
+++#define B43_MMIO_TSF_GPT2_CTR_HIGH	0x66A
++ #define B43_MMIO_IFSSLOT		0x684	/* Interframe slot time */
++ #define B43_MMIO_IFSCTL			0x688	/* Interframe space control */
++ #define B43_MMIO_IFSSTAT		0x690
++@@ -495,6 +498,8 @@
++ #define B43_PSM_HDR_MAC_PHY_RESET	0x00000001
++ #define B43_PSM_HDR_MAC_PHY_CLOCK_EN	0x00000002
++ #define B43_PSM_HDR_MAC_PHY_FORCE_CLK	0x00000004
+++#define B43_PSM_HDR_SMPL_CLCT_ARM	0x00000010
+++#define B43_PSM_HDR_SMPL_CLCT_RUN	0x00000020
++ 
++ /* See BCMA_CLKCTLST_EXTRESREQ and BCMA_CLKCTLST_EXTRESST */
++ #define B43_BCMA_CLKCTLST_80211_PLL_REQ	0x00000100
++@@ -951,6 +956,9 @@
++ 	struct work_struct restart_work;
++ 	/* Receives the frames of interrupts that only signal RX and TX status */
++ 	struct net_device *napi_dev;
+++
+++	/* Raw samples for user space, see sysfs.c */
+++	struct b43_sampler *sampler;
++ 	struct napi_struct napi;
++ 	/* The interrupt the NAPI poll handles signals TX status */
++ 	bool napi_tx_status;
++@@ -1067,6 +1075,8 @@
++ 	 */
++ 	spinlock_t tx_lock;
++ 	bool tx_busy;
+++	/* Frames wait in tx_queue while set, under tx_lock */
+++	bool tx_hold;
++ 	unsigned long tx_kick;
++ 	/* What sending OFDM frames needs done with wl->mutex held */
++ 	struct work_struct tx_phy_work;
++--- a/drivers/net/wireless/broadcom/b43/dma.c
+++++ b/drivers/net/wireless/broadcom/b43/dma.c
++@@ -2452,6 +2452,18 @@
++ 	ring->ops->tx_resume(ring);
++ }
++ 
+++/* Whether every frame handed to the TX rings was sent and reported */
+++bool b43_dma_tx_idle(struct b43_wldev *dev)
+++{
+++	struct b43_dma *dma = &dev->dma;
+++
+++	return !READ_ONCE(dma->tx_ring_AC_BK->used_slots) &&
+++	       !READ_ONCE(dma->tx_ring_AC_BE->used_slots) &&
+++	       !READ_ONCE(dma->tx_ring_AC_VI->used_slots) &&
+++	       !READ_ONCE(dma->tx_ring_AC_VO->used_slots) &&
+++	       !READ_ONCE(dma->tx_ring_mcast->used_slots);
+++}
+++
++ void b43_dma_tx_suspend(struct b43_wldev *dev)
++ {
++ 	b43_power_saving_ctl_bits(dev, B43_PS_AWAKE);
++--- a/drivers/net/wireless/broadcom/b43/dma.h
+++++ b/drivers/net/wireless/broadcom/b43/dma.h
++@@ -314,6 +314,7 @@
++ void b43_dma_free(struct b43_wldev *dev);
++ 
++ void b43_dma_tx_suspend(struct b43_wldev *dev);
+++bool b43_dma_tx_idle(struct b43_wldev *dev);
++ void b43_dma_tx_resume(struct b43_wldev *dev);
++ 
++ bool b43_dma_ampdu_busy(struct b43_wldev *dev, struct sk_buff *skb);
++--- a/drivers/net/wireless/broadcom/b43/main.c
+++++ b/drivers/net/wireless/broadcom/b43/main.c
++@@ -4276,6 +4276,9 @@
++ 	int queue_num;
++ 	int err = 0;
++ 
+++	if (wl->tx_hold)
+++		return;
+++
++ 	/* Without hardware QoS, the frames of all ACs share queue 0 */
++ 	pull = xchg(&wl->txq_pull, 0);
++ 	if (pull && !dev->qos_enabled)
++@@ -4412,6 +4415,49 @@
++ 	b43_tx_run(wl);
++ }
++ 
+++/*
+++ * Take raw samples. They overwrite the TX FIFOs, so hold back new frames and
+++ * let the ones on their way finish first.
+++ */
+++int b43_sample_collect(struct b43_wldev *dev, struct b43_nphy_samples *s)
+++{
+++	struct b43_wl *wl = dev->wl;
+++	unsigned long end;
+++	int err;
+++
+++	mutex_lock(&wl->mutex);
+++	if (wl->current_dev != dev || b43_status(dev) != B43_STAT_STARTED ||
+++	    b43_using_pio_transfers(dev)) {
+++		err = -ENODEV;
+++		goto out;
+++	}
+++
+++	b43_tx_lock(wl);
+++	wl->tx_hold = true;
+++	__b43_tx_unlock(wl);
+++
+++	err = 0;
+++	end = jiffies + msecs_to_jiffies(100);
+++	while (!b43_dma_tx_idle(dev)) {
+++		if (time_after(jiffies, end)) {
+++			err = -EBUSY;
+++			break;
+++		}
+++		usleep_range(200, 500);
+++	}
+++	if (!err)
+++		err = b43_nphy_sample_collect(dev, s);
+++
+++	b43_tx_lock(wl);
+++	wl->tx_hold = false;
+++	__b43_tx_unlock(wl);
+++	b43_tx_kick(wl);
+++out:
+++	mutex_unlock(&wl->mutex);
+++
+++	return err;
+++}
+++
++ /* Handle the TX status, and send the frames it made room for */
++ static void b43_tx_status_irq(struct b43_wldev *dev)
++ {
++@@ -6800,6 +6846,7 @@
++ 	 * See comment in b43_remove(). */
++ 
++ 	wldev = b43_bus_get_wldev(dev);
+++	b43_sampler_unregister(wldev);
++ 	b43_debugfs_remove_device(wldev);
++ 	b43_wireless_core_detach(wldev);
++ 	list_del(&wldev->list);
++@@ -6838,6 +6885,7 @@
++ 
++ 	b43_bus_set_wldev(dev, wldev);
++ 	b43_debugfs_add_device(wldev);
+++	b43_sampler_register(wldev);
++ 
++       out:
++ 	return err;
++--- a/drivers/net/wireless/broadcom/b43/main.h
+++++ b/drivers/net/wireless/broadcom/b43/main.h
++@@ -88,6 +88,8 @@
++ 
++ void b43_mac_suspend(struct b43_wldev *dev);
++ void b43_mac_enable(struct b43_wldev *dev);
+++struct b43_nphy_samples;
+++int b43_sample_collect(struct b43_wldev *dev, struct b43_nphy_samples *s);
++ void b43_mac_phy_clock_set(struct b43_wldev *dev, bool on);
++ void b43_mac_switch_freq(struct b43_wldev *dev, u8 spurmode);
++ 
++--- a/drivers/net/wireless/broadcom/b43/phy_n.c
+++++ b/drivers/net/wireless/broadcom/b43/phy_n.c
++@@ -654,6 +654,135 @@
++ }
++ 
++ /**************************************************
+++ * Raw sample capture
+++ **************************************************/
+++
+++#define B43_NPHY_SMPL_CTL		B43_PHY_N(0x34A)
+++/* The capture shares its memory with the TX FIFOs and, at the start, with the
+++ * beacon and probe response templates. Leave the templates alone. */
+++#define B43_NPHY_SMPL_FIRST		0x400
+++#define B43_NPHY_SMPL_PER_US		40
+++/* Events that end a capture, for the firmware */
+++#define B43_SHM_SH_SMPL_TRIGGER		0x6E4
+++
+++/*
+++ * Record what the ADCs of the receive chains see, as the vendor driver does.
+++ * The samples go to a ring in the MAC memory. Without a trigger the capture
+++ * starts now; with one the ring is filled until the firmware has seen the
+++ * event and s->post has passed.
+++ *
+++ * Locking: wl->mutex. No frame may be in the TX FIFOs.
+++ */
+++int b43_nphy_sample_collect(struct b43_wldev *dev, struct b43_nphy_samples *s)
+++{
+++	static const u16 ctl[] = { 0, 0xAF, 0x33, 0xCC };
+++	unsigned int last, need, cur, start, i;
+++	u16 ctlsts, frac_lo, frac_hi, hdr;
+++	unsigned long end;
+++	int err = 0;
+++	u32 macctl;
+++
+++	s->count = 0;
+++	if (dev->phy.type != B43_PHYTYPE_N || dev->phy.rev < 7 ||
+++	    dev->phy.rev >= 16 || dev->dev->core_rev < 22 ||
+++	    b43_is_40mhz(dev))
+++		return -EOPNOTSUPP;
+++	if (!s->mode || s->mode >= ARRAY_SIZE(ctl))
+++		return -EINVAL;
+++
+++	last = (b43_read32(dev, B43_MMIO_MAC_HW_CAP) << 4) & 0xFF80;
+++	need = B43_NPHY_SMPL_PER_US * (s->pre + s->post);
+++	if (!need || need > s->size || B43_NPHY_SMPL_FIRST + need >= last)
+++		return -EINVAL;
+++	last--;
+++
+++	b43_phy_write(dev, B43_NPHY_SMPL_CTL, 0);
+++	b43_phy_write(dev, B43_NPHY_SMPL_CTL, ctl[s->mode]);
+++
+++	ctlsts = b43_read16(dev, B43_MMIO_PSM_CORE_CTL_STS);
+++	b43_write16(dev, B43_MMIO_PSM_CORE_CTL_STS, ctlsts | 0x40);
+++	frac_lo = b43_read16(dev, B43_MMIO_TSF_CLK_FRAC_LOW);
+++	frac_hi = b43_read16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH);
+++	b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, 0xCCCC);
+++	b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0xC);
+++	b43_write16(dev, B43_MMIO_SMPL_CLCT_STRPTR, B43_NPHY_SMPL_FIRST);
+++
+++	end = jiffies + usecs_to_jiffies(s->timeout) + 1;
+++	if (!s->trigger) {
+++		last = B43_NPHY_SMPL_FIRST + need;
+++		b43_write16(dev, B43_MMIO_SMPL_CLCT_STPPTR, last);
+++		hdr = b43_read16(dev, B43_MMIO_PSM_PHY_HDR);
+++		b43_write16(dev, B43_MMIO_PSM_PHY_HDR, hdr |
+++			    B43_PSM_HDR_SMPL_CLCT_ARM |
+++			    B43_PSM_HDR_SMPL_CLCT_RUN);
+++		do {
+++			udelay(10);
+++			cur = b43_read16(dev, B43_MMIO_SMPL_CLCT_CURPTR);
+++			if (cur != last && time_after(jiffies, end))
+++				err = -ETIMEDOUT;
+++		} while (cur != last && !err);
+++		start = B43_NPHY_SMPL_FIRST;
+++	} else {
+++		macctl = b43_read32(dev, B43_MMIO_MACCTL);
+++		b43_write32(dev, B43_MMIO_MACCTL, macctl | B43_MACCTL_ENABLED |
+++			    B43_MACCTL_PSM_RUN);
+++		b43_write16(dev, B43_MMIO_SMPL_CLCT_STPPTR, last);
+++		b43_write16(dev, B43_MMIO_TSF_GPT2_CTR_LOW, s->post * 8);
+++		b43_write16(dev, B43_MMIO_TSF_GPT2_CTR_HIGH,
+++			    (s->post * 8) >> 16);
+++		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_SMPL_TRIGGER, 0);
+++		hdr = b43_read16(dev, B43_MMIO_PSM_PHY_HDR);
+++		b43_write16(dev, B43_MMIO_PSM_PHY_HDR,
+++			    hdr | B43_PSM_HDR_SMPL_CLCT_ARM);
+++		usleep_range(s->pre, s->pre + 50);
+++		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_SMPL_TRIGGER,
+++				s->trigger);
+++		while (b43_read16(dev, B43_MMIO_PSM_PHY_HDR) &
+++		       (B43_PSM_HDR_SMPL_CLCT_ARM | B43_PSM_HDR_SMPL_CLCT_RUN)) {
+++			if (time_after(jiffies, end)) {
+++				err = -ETIMEDOUT;
+++				break;
+++			}
+++			usleep_range(20, 50);
+++		}
+++		cur = b43_read16(dev, B43_MMIO_SMPL_CLCT_CURPTR);
+++		/* The vendor driver leaves the trigger set. Nothing may start
+++		 * a capture once the FIFOs are in use again. */
+++		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_SMPL_TRIGGER, 0);
+++		b43_write32(dev, B43_MMIO_MACCTL, macctl);
+++		start = cur - need;
+++		if (cur < B43_NPHY_SMPL_FIRST + need)
+++			start += last + 1 - B43_NPHY_SMPL_FIRST;
+++	}
+++
+++	b43_write16(dev, B43_MMIO_PSM_PHY_HDR,
+++		    hdr & ~(B43_PSM_HDR_SMPL_CLCT_ARM |
+++			    B43_PSM_HDR_SMPL_CLCT_RUN));
+++	b43_phy_write(dev, B43_NPHY_SMPL_CTL, 0);
+++	b43_write16(dev, B43_MMIO_PSM_CORE_CTL_STS, ctlsts);
+++	b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, frac_lo);
+++	b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, frac_hi);
+++	if (err)
+++		return err;
+++	/* Never read outside of the ring */
+++	if (cur < B43_NPHY_SMPL_FIRST || cur > last)
+++		return -EIO;
+++
+++	/* The data register moves on to the next word by itself */
+++	b43_write32(dev, B43_MMIO_RAM_CONTROL, start << 2);
+++	for (i = 0; i < need; i++) {
+++		s->buf[i] = b43_read32(dev, B43_MMIO_RAM_DATA);
+++		if (start++ == last) {
+++			start = B43_NPHY_SMPL_FIRST;
+++			b43_write32(dev, B43_MMIO_RAM_CONTROL, start << 2);
+++		}
+++	}
+++	s->count = need;
+++
+++	return 0;
+++}
+++
+++/**************************************************
++  * Radio 0x2057
++  **************************************************/
++ 
++--- a/drivers/net/wireless/broadcom/b43/phy_n.h
+++++ b/drivers/net/wireless/broadcom/b43/phy_n.h
++@@ -1023,6 +1023,19 @@
++ };
++ 
++ 
+++/* Raw I/Q samples of the receive chains, see b43_nphy_sample_collect() */
+++struct b43_nphy_samples {
+++	/* Request */
+++	u8 trigger;		/* 0: now, else the events to wait for */
+++	u8 mode;		/* 1: both cores, 2: core 0, 3: core 1 */
+++	u16 pre, post;		/* us before and after the trigger */
+++	u32 timeout;		/* us */
+++	/* Result */
+++	u32 *buf;
+++	unsigned int size;	/* words that fit in buf */
+++	unsigned int count;	/* words in buf */
+++};
+++
++ struct b43_phy_operations;
++ extern const struct b43_phy_operations b43_phyops_n;
++ 
++@@ -1030,7 +1043,14 @@
++ enum b43_nphy_txpctl_op b43_nphy_txpctl_ofdm_check(struct b43_wldev *dev);
++ void b43_nphy_txpctl_ofdm_apply(struct b43_wldev *dev);
++ void b43_nphy_txpctl_ofdm_tx(struct b43_wldev *dev);
+++int b43_nphy_sample_collect(struct b43_wldev *dev, struct b43_nphy_samples *s);
++ #else
+++static inline int b43_nphy_sample_collect(struct b43_wldev *dev,
+++					  struct b43_nphy_samples *s)
+++{
+++	return -EOPNOTSUPP;
+++}
+++
++ static inline enum b43_nphy_txpctl_op
++ b43_nphy_txpctl_ofdm_check(struct b43_wldev *dev)
++ {
++--- a/drivers/net/wireless/broadcom/b43/sysfs.c
+++++ b/drivers/net/wireless/broadcom/b43/sysfs.c
++@@ -12,11 +12,13 @@
++ 
++ #include <linux/capability.h>
++ #include <linux/io.h>
+++#include <linux/vmalloc.h>
++ 
++ #include "b43.h"
++ #include "sysfs.h"
++ #include "main.h"
++ #include "phy_common.h"
+++#include "phy_n.h"
++ 
++ #define GENERIC_FILESIZE	64
++ 
++@@ -134,3 +136,104 @@
++ 
++ 	device_remove_file(dev, &dev_attr_interference);
++ }
+++
+++/*
+++ * "samples": write "<trigger> <mode> <pre us> <post us> <timeout us>", then
+++ * each read from the start of the file takes and returns new samples.
+++ */
+++#define B43_SAMPLER_WORDS	8192
+++
+++struct b43_sampler {
+++	struct mutex mutex;
+++	struct b43_nphy_samples s;
+++};
+++
+++static ssize_t samples_read(struct file *file, struct kobject *kobj,
+++			    const struct bin_attribute *attr, char *buf,
+++			    loff_t off, size_t count)
+++{
+++	struct b43_wldev *wldev = dev_to_b43_wldev(kobj_to_dev(kobj));
+++	struct b43_sampler *smp = wldev->sampler;
+++	ssize_t ret = 0;
+++
+++	mutex_lock(&smp->mutex);
+++	if (!off)
+++		ret = b43_sample_collect(wldev, &smp->s);
+++	if (!ret)
+++		ret = memory_read_from_buffer(buf, count, &off, smp->s.buf,
+++					      smp->s.count * sizeof(u32));
+++	mutex_unlock(&smp->mutex);
+++
+++	return ret;
+++}
+++
+++static ssize_t samples_write(struct file *file, struct kobject *kobj,
+++			     const struct bin_attribute *attr, char *buf,
+++			     loff_t off, size_t count)
+++{
+++	struct b43_wldev *wldev = dev_to_b43_wldev(kobj_to_dev(kobj));
+++	struct b43_sampler *smp = wldev->sampler;
+++	unsigned int trigger, mode, pre, post, timeout;
+++	char text[GENERIC_FILESIZE];
+++
+++	if (off || count >= sizeof(text))
+++		return -EINVAL;
+++	memcpy(text, buf, count);
+++	text[count] = 0;
+++	if (sscanf(text, "%u %u %u %u %u", &trigger, &mode, &pre, &post,
+++		   &timeout) != 5 ||
+++	    trigger > 0x7F || mode < 1 || mode > 3 || pre > 1000 ||
+++	    post > 1000 || timeout > 200000)
+++		return -EINVAL;
+++
+++	mutex_lock(&smp->mutex);
+++	smp->s.trigger = trigger;
+++	smp->s.mode = mode;
+++	smp->s.pre = pre;
+++	smp->s.post = post;
+++	smp->s.timeout = timeout;
+++	mutex_unlock(&smp->mutex);
+++
+++	return count;
+++}
+++
+++static const BIN_ATTR(samples, 0600, samples_read, samples_write, 0);
+++
+++void b43_sampler_register(struct b43_wldev *wldev)
+++{
+++	struct b43_sampler *smp;
+++
+++	if (wldev->phy.type != B43_PHYTYPE_N || wldev->dev->core_rev < 22)
+++		return;
+++	smp = kzalloc(sizeof(*smp), GFP_KERNEL);
+++	if (!smp)
+++		return;
+++	smp->s.buf = vzalloc(B43_SAMPLER_WORDS * sizeof(u32));
+++	if (!smp->s.buf)
+++		goto err_free;
+++	mutex_init(&smp->mutex);
+++	smp->s.size = B43_SAMPLER_WORDS;
+++	smp->s.mode = 1;
+++	smp->s.post = 100;
+++	smp->s.timeout = 10000;
+++	wldev->sampler = smp;
+++	if (!device_create_bin_file(wldev->dev->dev, &bin_attr_samples))
+++		return;
+++
+++	wldev->sampler = NULL;
+++	vfree(smp->s.buf);
+++err_free:
+++	kfree(smp);
+++}
+++
+++void b43_sampler_unregister(struct b43_wldev *wldev)
+++{
+++	struct b43_sampler *smp = wldev->sampler;
+++
+++	if (!smp)
+++		return;
+++	device_remove_bin_file(wldev->dev->dev, &bin_attr_samples);
+++	wldev->sampler = NULL;
+++	vfree(smp->s.buf);
+++	kfree(smp);
+++}
++--- a/drivers/net/wireless/broadcom/b43/sysfs.h
+++++ b/drivers/net/wireless/broadcom/b43/sysfs.h
++@@ -6,5 +6,7 @@
++ 
++ int b43_sysfs_register(struct b43_wldev *dev);
++ void b43_sysfs_unregister(struct b43_wldev *dev);
+++void b43_sampler_register(struct b43_wldev *dev);
+++void b43_sampler_unregister(struct b43_wldev *dev);
++ 
++ #endif /* B43_SYSFS_H_ */
+-- 
+2.47.3
+

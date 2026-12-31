@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""T5.6–T5.8: b43 của bản build lập trình radio 2057 rev 12 giống wl.ko gốc.
+"""T5.6–T5.14: b43 của bản build lập trình radio 2057 rev 12 giống wl.ko gốc.
 
 Máy thật báo radio 0x2057 rev 12, PA ngoài (FEM2G extpa_gain 3 trong SPROM gốc).
 Hai driver chạy trên cùng mô hình thanh ghi; so lệnh ghi radio từng bước.
 """
+import struct
+
 from unicorn import UC_HOOK_MEM_WRITE
 
 from .checks_hw import Types  # noqa: F401  (ctx.b43types là Types)
@@ -422,3 +424,163 @@ def t5_txpwr_order(x):
 @mutant(t5_txpwr_order, "dùng thứ tự cũ của PHY rev < 7 (bật 0xe000 trước khi ghi tx_pwr_idx)")
 def _(x):
     x.phy_rev = 6
+
+
+# --- Thu sóng thô (T5.14) ---
+SMPL_REGS = {0x15C: 0x200, 0x492: 2, 0x4F0: 0, 0x62E: 0x8889, 0x630: 8, 0x120: 0x04020403}
+SMPL_CUR = 0x700            # nơi phần cứng giả dừng ghi khi có kích hoạt
+SMPL_FIRST = 0x400          # b43 chừa phần đầu bộ nhớ cho khuôn beacon
+
+
+def _smpl_hw(reg, trigger, ticks=5):
+    """Phần cứng giả: sau vài lần chờ thì thu xong."""
+    n = [0]
+
+    def tick():
+        n[0] += 1
+        if n[0] == ticks:
+            reg[0x556] = SMPL_CUR if trigger else reg[0x554]
+            if trigger:
+                reg[0x492] &= ~0x30
+    return tick
+
+
+def stock_samples(x, trigger, mode, pre, post):
+    w = StockWl(x.stock, REV)
+    m, log = w.m, []
+    regs, osh, args, out = (m.alloc(n) for n in (0x1000, 64, 64, 256))
+    for a, n in ((regs, 0x1000), (osh, 64), (args, 64)):
+        m.w(a, bytes(n))
+    m.w32(w.pi + 176, regs)
+    m.w32(w.sh + 8, osh)
+    m.w(osh + 2, b"\1")                                 # nhánh bus không cần sync
+    m.w(w.pi + 218, struct.pack(">H", 0x1006))          # kênh 6, 20 MHz
+
+    class Regs(dict):                                   # thanh ghi 16 bit nằm ở địa chỉ ^ 2
+        def __getitem__(s, a):
+            return int.from_bytes(m.r(regs + (a ^ 2), 2), "big")
+
+        def __setitem__(s, a, v):
+            m.w(regs + (a ^ 2), struct.pack(">H", v & 0xFFFF))
+    reg = Regs()
+    for a, v in SMPL_REGS.items():
+        if a in (0x15C, 0x120):
+            m.w32(regs + a, v)
+        else:
+            reg[a] = v
+    tick, base = _smpl_hw(reg, trigger), regs & 0x1FFFFFFF
+
+    def wr(u, _, a, size, v, _2):
+        o = (a & 0x1FFFFFFF) - base
+        if 0 <= o < 0x1000:
+            log.append(("M", o ^ 2 if size == 2 else o, v & ((1 << 8 * size) - 1)))
+    m.u.hook_add(UC_HOOK_MEM_WRITE, wr)
+
+    def delay(mm):
+        if mm.args(1)[0] == 10:
+            tick()
+    m.stub("osl_delay", delay)
+    m.stub("wlapi_bmac_write_shm", lambda mm: log.append(("S", mm.args(3)[1], mm.args(3)[2] & 0xFFFF)))
+
+    def phy_array(mm):
+        _, p, n = mm.args(3)
+        for i in range(0, n, 4):
+            _, a, k, v = struct.unpack(">4H", m.r(p + i * 2, 8))
+            w.phy[a] = w.phy.get(a, 0) & ~k | v & k
+            w.log.append(("P", a, w.phy[a]))
+    m.stub("phy_reg_write_array", phy_array)
+    m.w(args + 12, struct.pack(">bxHH", trigger, 1000, mode))
+    m.w32(args + 20, pre)
+    m.w32(args + 24, post)
+    r, plog = w.call("wlc_phy_sample_collect_nphy", args, out)
+    phy = [e[2] for e in plog if e[:2] == ("P", 0x34A)]
+    return r, log, (phy[0], phy[-2], phy[-1])
+
+
+def b43_samples(x, trigger, mode, pre, post):
+    b = b43(x)
+    m, reg, log, phy, o = b.m, b.mmio, [], [], x.b43types.offs
+    reg.update(SMPL_REGS)
+    tick = _smpl_hw(reg, trigger)
+    m.w(b.bus + o("b43_bus_dev", "core_rev")[0], bytes([getattr(x, "core_rev", 22)]))
+
+    def rd(mm):
+        a = mm.args(2)[1] & 0xFFFF
+        if a == 0x134:                                  # mỗi ô nhớ chứa số thứ tự của nó
+            reg[0x130] += 4
+            return (reg[0x130] >> 2) - 1
+        if a == 0x492 and trigger:
+            tick()
+        return reg.get(a, 0)
+
+    def wr(bits):
+        def f(mm):
+            _, a, v = mm.args(3)
+            reg[a & 0xFFFF] = v & ((1 << bits) - 1)
+            if a & 0xFFFF != 0x130:
+                log.append(("M", a & 0xFFFF, reg[a & 0xFFFF]))
+        return f
+    for n, f in (("read16", rd), ("read32", rd), ("write16", wr(16)), ("write32", wr(32))):
+        m.ext["bus_" + n][1] = f
+    m.stub("__udelay", lambda mm: tick())
+    m.stub("b43_shm_write16", lambda mm: log.append(("S", mm.args(4)[2], mm.args(4)[3] & 0xFFFF)))
+    m.stub("b43_phy_write", lambda mm: phy.append(mm.args(3)[2]) if mm.args(3)[1] == 0x34A else None)
+    size, = o("sz", "b43_nphy_samples")
+    names = ("trigger", "mode", "pre", "post", "timeout", "buf", "size", "count")
+    f = dict(zip(names, o("b43_nphy_samples", *names)))
+    s, buf = m.alloc(size), m.alloc(8192 * 4)
+    m.w(s, bytes(size))
+    m.w(s + f["trigger"], bytes([trigger]))
+    m.w(s + f["mode"], bytes([mode]))
+    m.w(s + f["pre"], struct.pack(">H", pre))
+    m.w(s + f["post"], struct.pack(">H", post))
+    for k, v in (("timeout", 1000), ("buf", buf), ("size", 8192)):
+        m.w32(s + f[k], v)
+    r, _ = b.call("b43_nphy_sample_collect", s)
+    n = m.r32(s + f["count"])
+    return r, log, tuple(phy), list(struct.unpack(f">{n}I", m.r(buf, 4 * n)))
+
+
+def _smpl_norm(log, first, stop_full):
+    """Từng thanh ghi nhận lần lượt giá trị nào; con trỏ tính từ đầu vùng thu."""
+    out = {}
+    for kind, a, v in log:
+        if a == 0x552 or (a == 0x554 and v != stop_full):
+            v -= first
+        seq = out.setdefault((kind, a), [])
+        if not seq or seq[-1] != v:
+            seq.append(v)
+    return out
+
+
+SMPL_CASES = ((0, 1, 0, 20), (0, 2, 0, 20), (0, 3, 0, 100), (4, 1, 100, 5), (1, 1, 5, 150))
+
+
+@check("T5", "T5.14", "b43 thu sóng thô hai ăng-ten với đúng lệnh ghi như wl gốc, đọc mẫu đúng thứ tự",
+       "wl.ko gốc", ["b43", "b43types"])
+def t5_samples(x):
+    want, got, order = {}, {}, True
+    for c in SMPL_CASES:
+        r, log, phy = stock_samples(x, *c)
+        a = _smpl_norm(log, 0, 0x1FFF)
+        if c[0]:                                        # b43 tắt kích hoạt khi xong, wl để nguyên
+            a[("S", 0x6E4)].append(0)
+        want[c] = r, phy, a
+        r, log, phy, data = b43_samples(x, *c)
+        got[c] = r, phy, _smpl_norm(log, SMPL_FIRST, 0x1FFF)
+        n = 40 * (c[2] + c[3])
+        end, ring = SMPL_CUR if c[0] else SMPL_FIRST + n, 0x2000 - SMPL_FIRST
+        order &= data == [SMPL_FIRST + (end - n - SMPL_FIRST + i) % ring for i in range(n)]
+
+    def show(d):
+        r, phy, regs = d[SMPL_CASES[3]]
+        return {"ret": r, "phy 0x34a": [hex(v) for v in phy],
+                **{f"{k}{a:#x}": [hex(v) for v in s] for (k, a), s in sorted(regs.items())}}
+    return Row("wl.ko: wlc_phy_sample_collect_nphy, 5 kiểu thu (in kiểu kích hoạt 4, trước 100 µs, sau 5 µs)",
+               show(want), {**show(got), "thứ tự mẫu": "đúng" if order else "sai"},
+               got == want and order)
+
+
+@mutant(t5_samples, "lõi MAC đời cũ hơn 22, không có bộ thu")
+def _(x):
+    x.core_rev = 16
